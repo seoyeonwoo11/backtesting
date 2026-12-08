@@ -64,8 +64,10 @@
      * spec = {
      *   t: [ms] 또는 labels: [문자열] (가로축),
      *   height: 픽셀,
-     *   panels: [{ weight, yLabel, log, fmt, hlines: [], series: [{ name, values, color, width, fill, dash, points }],
-     *              markers: [{ i, y, color, dir: 'up'|'down', label }] }]
+     *   panels: [{ weight, yLabel, log, fmt, hlines: [], vlines: [봉 위치], series: [{ name, values, color, width, fill, dash, points }],
+     *              markers: [{ i, y, color, dir: 'up'|'down', label }] }],
+     *   drawings: [{ h: 가격 } | { a: [i, 가격], b: [i, 가격] }]  첫 패널에 그릴 선 (i 는 xOffset 을 더한 위치),
+     *   xOffset: 0번 봉의 위치, editable: 우클릭으로 선 추가/삭제, onDrawingsChange: 바뀐 뒤 호출
      * }
      */
     constructor(container) {
@@ -87,6 +89,13 @@
       this.stage.addEventListener('mousemove', (e) => this.onMove(e));
       this.stage.addEventListener('mouseleave', () => this.setHover(null));
       this.stage.addEventListener('touchmove', (e) => this.onMove(e.touches[0]), { passive: true });
+      // 우클릭 선 긋기: 끌면 추세선, 제자리 클릭이면 수평선, 선 위에서 클릭하면 삭제
+      this.stage.addEventListener('contextmenu', (e) => {
+        if (this.spec && this.spec.editable) e.preventDefault();
+      });
+      this.stage.addEventListener('mousedown', (e) => this.onDrawStart(e));
+      this.onDrawMove = this.onDrawMove.bind(this);
+      this.onDrawEnd = this.onDrawEnd.bind(this);
       new ResizeObserver(() => this.draw()).observe(this.stage);
     }
 
@@ -179,12 +188,20 @@
         hi *= pad;
         const L = Math.log(lo);
         const H = Math.log(hi);
-        return { ticks: logTicks(lo, hi), y: (v) => box.y + box.h - ((Math.log(v) - L) / (H - L || 1)) * box.h };
+        return {
+          ticks: logTicks(lo, hi),
+          y: (v) => box.y + box.h - ((Math.log(v) - L) / (H - L || 1)) * box.h,
+          v: (y) => Math.exp(L + ((box.y + box.h - y) / box.h) * (H - L)),
+        };
       }
       const pad = (hi - lo || Math.abs(hi) || 1) * 0.06;
       if (lo !== 0) lo -= pad;
       if (hi !== 0) hi += pad;
-      return { ticks: niceTicks(lo, hi, Math.max(3, Math.round(box.h / 50))), y: (v) => box.y + box.h - ((v - lo) / (hi - lo || 1)) * box.h };
+      return {
+        ticks: niceTicks(lo, hi, Math.max(3, Math.round(box.h / 50))),
+        y: (v) => box.y + box.h - ((v - lo) / (hi - lo || 1)) * box.h,
+        v: (y) => lo + ((box.y + box.h - y) / box.h) * (hi - lo),
+      };
     }
 
     xTicks(box) {
@@ -286,6 +303,16 @@
           ctx.fillText(p.yLabel, 0, 0);
           ctx.restore();
         }
+        for (const i of p.vlines || []) {
+          const x = Math.round(this.xOf(i, box)) + 0.5;
+          ctx.strokeStyle = axis;
+          ctx.setLineDash([3, 3]);
+          ctx.beginPath();
+          ctx.moveTo(x, box.y);
+          ctx.lineTo(x, box.y + box.h);
+          ctx.stroke();
+          ctx.setLineDash([]);
+        }
         for (const v of p.hlines || []) {
           const y = Math.round(sc.y(v)) + 0.5;
           ctx.strokeStyle = axis;
@@ -385,6 +412,7 @@
           ctx.strokeStyle = surface;
           ctx.stroke();
         }
+        if (k === 0 && this.spec.drawings) this.drawLines(ctx, box, sc, this.spec.drawings);
         ctx.restore();
       });
 
@@ -439,7 +467,7 @@
     }
 
     onMove(e) {
-      if (!this.spec || !this.boxes) return;
+      if (!this.spec || !this.boxes || this.drag) return;
       const rect = this.stage.getBoundingClientRect();
       const box = this.boxes[0];
       const x = e.clientX - rect.left;
@@ -487,12 +515,119 @@
       this.tip.style.top = Math.max(0, Math.min(my - th / 2, this.stage.clientHeight - th)) + 'px';
     }
 
+    // ------------------------------------------------------------ 선 긋기
+    linePx(d, box, sc) {
+      const off = this.spec.xOffset || 0;
+      if (d.h !== undefined) return { x1: box.x, y1: sc.y(d.h), x2: box.x + box.w, y2: sc.y(d.h) };
+      return { x1: this.xOf(d.a[0] - off, box), y1: sc.y(d.a[1]), x2: this.xOf(d.b[0] - off, box), y2: sc.y(d.b[1]) };
+    }
+
+    drawLines(ctx, box, sc, list, preview) {
+      const ink = cssVar(this.el, '--text-primary');
+      const fmt = this.spec.panels[0].fmt || compact;
+      ctx.save();
+      ctx.beginPath();
+      ctx.rect(box.x, box.y, box.w, box.h);
+      ctx.clip();
+      ctx.strokeStyle = ink;
+      ctx.fillStyle = ink;
+      ctx.lineWidth = 1.5;
+      ctx.lineCap = 'round';
+      if (preview) ctx.setLineDash([5, 4]);
+      for (const d of list) {
+        const p = this.linePx(d, box, sc);
+        ctx.beginPath();
+        ctx.moveTo(p.x1, p.y1);
+        ctx.lineTo(p.x2, p.y2);
+        ctx.stroke();
+        if (d.h !== undefined) {
+          // 수평선 가격 표시
+          ctx.textAlign = 'right';
+          ctx.textBaseline = 'bottom';
+          ctx.fillText(fmt(d.h), box.x + box.w - 4, p.y1 - 3);
+        }
+      }
+      ctx.restore();
+    }
+
+    /** 마우스 위치 → 첫 패널 안의 (봉 위치, 값). 패널 밖이면 null. */
+    pointAt(e, clamp) {
+      if (!this.boxes || !this.scales) return null;
+      const rect = this.stage.getBoundingClientRect();
+      const box = this.boxes[0];
+      let x = e.clientX - rect.left;
+      let y = e.clientY - rect.top;
+      if (!clamp && (x < box.x || x > box.x + box.w || y < box.y || y > box.y + box.h)) return null;
+      x = Math.max(box.x, Math.min(box.x + box.w, x));
+      y = Math.max(box.y, Math.min(box.y + box.h, y));
+      const n = this.n();
+      const i = n <= 1 ? 0 : ((x - box.x) / box.w) * (n - 1);
+      return { x, y, i: i + (this.spec.xOffset || 0), v: this.scales[0].v(y) };
+    }
+
+    hitLine(pt) {
+      const box = this.boxes[0];
+      const sc = this.scales[0];
+      const list = this.spec.drawings || [];
+      for (let k = list.length - 1; k >= 0; k--) {
+        const p = this.linePx(list[k], box, sc);
+        const dx = p.x2 - p.x1;
+        const dy = p.y2 - p.y1;
+        const len2 = dx * dx + dy * dy;
+        const t = len2 ? Math.max(0, Math.min(1, ((pt.x - p.x1) * dx + (pt.y - p.y1) * dy) / len2)) : 0;
+        if (Math.hypot(pt.x - (p.x1 + t * dx), pt.y - (p.y1 + t * dy)) <= 6) return k;
+      }
+      return -1;
+    }
+
+    onDrawStart(e) {
+      if (e.button !== 2 || !this.spec || !this.spec.editable || !this.spec.drawings) return;
+      const pt = this.pointAt(e, false);
+      if (!pt) return;
+      e.preventDefault();
+      this.drag = { start: pt, end: pt };
+      this.setHover(null);
+      window.addEventListener('mousemove', this.onDrawMove);
+      window.addEventListener('mouseup', this.onDrawEnd);
+    }
+
+    onDrawMove(e) {
+      if (!this.drag) return;
+      this.drag.end = this.pointAt(e, true);
+      this.drawOverlay();
+    }
+
+    onDrawEnd(e) {
+      window.removeEventListener('mousemove', this.onDrawMove);
+      window.removeEventListener('mouseup', this.onDrawEnd);
+      const drag = this.drag;
+      this.drag = null;
+      if (!drag || !this.spec) return;
+      const { start } = drag;
+      const end = this.pointAt(e, true) || drag.end;
+      const list = this.spec.drawings;
+      if (Math.hypot(end.x - start.x, end.y - start.y) < 5) {
+        const hit = this.hitLine(start);
+        if (hit >= 0) list.splice(hit, 1);
+        else list.push({ h: start.v });
+      } else {
+        list.push({ a: [start.i, start.v], b: [end.i, end.v] });
+      }
+      this.draw();
+      if (this.spec.onDrawingsChange) this.spec.onDrawingsChange(list);
+    }
+
     drawOverlay() {
       if (!this.boxes) return;
       const ctx = this.overlay.getContext('2d');
       const dpr = window.devicePixelRatio || 1;
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
       ctx.clearRect(0, 0, this.overlay.width, this.overlay.height);
+      if (this.drag && this.drag.end) {
+        const { start, end } = this.drag;
+        this.drawLines(ctx, this.boxes[0], this.scales[0], [{ a: [start.i, start.v], b: [end.i, end.v] }], true);
+        return;
+      }
       const i = this.hoverIdx;
       if (i === null || i === undefined) return;
       const el = this.el;

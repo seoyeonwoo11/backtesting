@@ -196,9 +196,13 @@
         <div class="card">
           <div class="card-head">
             <h3 id="rp-chart-title"></h3>
-            <label class="field inline">표시 캔들
+            <span class="rp-chart-tools">
+              <span class="muted" title="우클릭한 채로 끌면 추세선, 우클릭만 하면 수평선, 선 위에서 우클릭하면 지웁니다">우클릭으로 선 긋기</span>
+              <button type="button" class="btn" id="rp-lines-clear" hidden>선 지우기</button>
+              <label class="field inline">표시 캔들
               <select id="rp-window"><option value="60">60개</option><option value="120" selected>120개</option><option value="250">250개</option></select>
-            </label>
+              </label>
+            </span>
           </div>
           <div id="rp-chart"></div>
           <div class="rp-controls">

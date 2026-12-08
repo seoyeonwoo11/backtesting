@@ -17,6 +17,7 @@
     tab: 'result',
     viewing: null, // 결과 화면에 띄운 세션
     charts: {},
+    drawings: [], // 진행 중 세션에 우클릭으로 그은 선 (봉 위치는 데이터 전체 기준)
   };
 
   function chart(id) {
@@ -95,6 +96,7 @@
         start = Math.min(start, n - 2);
       }
       ui.session = new BT.ReplaySession({ ...ctx, startIndex: start, hide: $('rp-hide').checked });
+      ui.drawings = [];
       ui.pending = null;
       BT.app.lock(ui.session.hide);
       // 시작 화면의 기간 안내·지난 세션 목록도 지운다 (돌아올 때 다시 그림)
@@ -187,7 +189,17 @@
         series: lowers.map((x, k) => ({ name: x.name, values: cut(x.values), color: OVERLAY_COLORS[k % OVERLAY_COLORS.length], width: 1.4 })),
       });
     }
-    chart('rp-chart').setData({ ...xs, xName: '', height: lowers.length ? 500 : 420, panels });
+    chart('rp-chart').setData({
+      ...xs,
+      xName: '',
+      height: lowers.length ? 500 : 420,
+      panels,
+      drawings: ui.drawings,
+      xOffset: off,
+      editable: true,
+      onDrawingsChange: updateLinesButton,
+    });
+    updateLinesButton();
   }
 
   function renderLog(table, fills, when) {
@@ -205,6 +217,10 @@
         <td class="${cls}">${pnl}</td><td class="memo">${u.esc(f.memo || '')}</td></tr>`;
     });
     table.innerHTML = `<thead><tr>${head.map((h) => `<th>${h}</th>`).join('')}</tr></thead><tbody>${body.join('')}</tbody>`;
+  }
+
+  function updateLinesButton() {
+    $('rp-lines-clear').hidden = !ui.drawings.length;
   }
 
   function setMsg(text, info) {
@@ -273,6 +289,7 @@
     stopAuto();
     savePendingMemo();
     const result = s.finish();
+    result.drawings = ui.drawings.map((d) => ({ ...d }));
     const saved = BT.replayStore.save(result);
     ui.session = null;
     BT.app.unlock();
@@ -389,19 +406,21 @@
         },
       ],
     });
+    // 시작 전 캔들(최대 60개)도 보여 주고, 시작 지점에 세로 점선을 긋는다
     const b = r.bars;
-    const off = r.start - b.from; // 세션 구간만 표시
-    const cut = (a) => a.slice(off);
     chart('rp-result-price').setData({
-      t: cut(b.t),
+      t: b.t,
       height: 420,
+      drawings: r.drawings || [],
+      xOffset: b.from,
       panels: [
         {
           yLabel: '가격 ($)',
           fmt: u.fmtPrice,
-          series: [{ name: '캔들', kind: 'candle', color: '--price', up: '--candle-up', down: '--candle-down', open: cut(b.open), high: cut(b.high), low: cut(b.low), close: cut(b.close), values: cut(b.close) }],
+          vlines: r.start > b.from ? [r.start - b.from] : [],
+          series: [{ name: '캔들', kind: 'candle', color: '--price', up: '--candle-up', down: '--candle-down', open: b.open, high: b.high, low: b.low, close: b.close, values: b.close }],
           markers: r.fills.map((f) => ({
-            i: f.i - r.start,
+            i: f.i - b.from,
             y: f.side === 'buy' ? b.low[f.i - b.from] : b.high[f.i - b.from],
             dir: f.side === 'buy' ? 'up' : 'down',
             color: f.side === 'buy' ? '--buy' : '--sell',
@@ -477,6 +496,10 @@
     );
     $('rp-start').addEventListener('click', startSession);
     $('rp-next').addEventListener('click', next);
+    $('rp-lines-clear').addEventListener('click', () => {
+      ui.drawings.length = 0;
+      renderPlayChart();
+    });
     $('rp-buy').addEventListener('click', () => trade('buy'));
     $('rp-sell').addEventListener('click', () => trade('sell'));
     $('rp-play-btn').addEventListener('click', toggleAuto);
