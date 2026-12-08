@@ -9,6 +9,7 @@ HTML/CSS/JavaScript 로만 만들었고, 계산은 모두 브라우저 안에서
 web/                      ← 웹페이지 (GitHub Pages 에 그대로 올라감)
   index.html
   css/style.css
+  css/fonts.css, fonts/    글꼴 IBM Plex Sans KR (SIL OFL, 필요한 글자 묶음만 내려받음)
   js/backtest.js          백테스트 엔진: 지표, 전략, 체결, 성과 지표
   js/charts.js            차트 (외부 라이브러리 없이 canvas 로 그림)
   js/app.js               화면 제어

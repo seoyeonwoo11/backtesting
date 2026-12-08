@@ -59,10 +59,13 @@
     $('opt-go').addEventListener('click', runOptimization);
     $('opt-apply').addEventListener('click', applyBest);
     $('opt-metric').addEventListener('change', () => state.opt && renderOptResult());
-    matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => {
+    const redrawAll = () => {
       if (state.result) render(state.result);
       if (BT.replayUI) BT.replayUI.redraw();
-    });
+    };
+    matchMedia('(prefers-color-scheme: dark)').addEventListener('change', redrawAll);
+    // 웹 글꼴이 늦게 도착하면 캔버스 눈금 글자를 새 글꼴로 다시 그린다
+    if (document.fonts && document.fonts.ready) document.fonts.ready.then(redrawAll);
     renderOptParams();
 
     // GitHub Actions 가 받아 둔 종목 목록
@@ -74,10 +77,10 @@
       /* file:// 로 열었거나 데이터가 아직 없음 */
     }
     if (index && index.tickers && index.tickers.length) {
-      for (const t of index.tickers) $('ticker').add(new Option(t.name ? `${t.symbol} · ${t.name}` : t.symbol, t.symbol));
+      for (const t of index.tickers) $('ticker').add(new Option(t.name ? `${t.symbol} (${t.name})` : t.symbol, t.symbol));
       const preferred = index.tickers.find((t) => t.symbol === 'SPY') || index.tickers[0];
       $('ticker').value = preferred.symbol;
-      $('ticker-note').textContent = `${index.tickers.length}개 종목 · 데이터 기준일 ${index.updated || '-'}`;
+      $('ticker-note').textContent = `종목 ${index.tickers.length}개, ${index.updated || '-'} 종가까지 받아 두었습니다.`;
       setSource('tickers');
     } else {
       const radio = document.querySelector('input[name="source"][value="tickers"]');
@@ -252,8 +255,14 @@
     const d = r.data;
     const ps = Object.entries(r.params).map(([k, v]) => `${r.strategy.params[k].label} ${v}`).join(', ');
     $('title').textContent = state.label;
-    $('subtitle').textContent =
-      `${BT.fmtDate(d.t[0])} ~ ${BT.fmtDate(d.t[d.t.length - 1])} · ${d.t.length.toLocaleString()}봉 · ${r.strategy.name}` + (ps ? ` (${ps})` : '');
+    $('subtitle').replaceChildren(
+      ...[
+        `${BT.fmtDate(d.t[0])} ~ ${BT.fmtDate(d.t[d.t.length - 1])}`,
+        `${d.t.length.toLocaleString()}봉`,
+        r.strategy.name + (ps ? ` (${ps})` : ''),
+      ].flatMap((txt, k) => [...(k ? [' '] : []), Object.assign(document.createElement('span'), { textContent: txt })])
+    );
+    renderVerdict(r);
     renderKpis(r);
     renderEquity(r);
     renderPrice(r);
@@ -262,6 +271,29 @@
     renderTrades(r);
     renderDataTab();
     updateOptCount();
+  }
+
+  // 결과 탭 첫 줄: 전략이 매수 후 보유보다 나았는지 한 문장으로 말한다.
+  function renderVerdict(r) {
+    const m = r.metrics;
+    const b = r.benchmarkMetrics;
+    const signed = (v) => `${v > 0 ? '+' : v < 0 ? '−' : ''}${fmtNum(Math.abs(v) * 100, 1)}%`;
+    let line = `수익률 ${signed(m.total_return)}`;
+    if (r.strategy.key === 'buyhold') line += '로, 매수 후 보유 전략입니다.';
+    else if (Number.isFinite(m.total_return) && Number.isFinite(b.total_return)) {
+      const diff = (m.total_return - b.total_return) * 100;
+      if (Math.abs(diff) < 0.05) line += '로, 매수 후 보유와 거의 같습니다.';
+      else line += `로, 매수 후 보유보다 ${fmtNum(Math.abs(diff), 1)}%p ${diff > 0 ? '높습니다' : '낮습니다'}.`;
+    } else line += '입니다.';
+    const last = (a) => a[a.length - 1];
+    const item = (label, v, color) =>
+      `<span>${color ? `<i class="swatch swatch-line" style="--c:var(${color})"></i>` : ''}${label}<b>${fmtMoney(v)}</b></span>`;
+    $('verdict').innerHTML =
+      `<h2>${esc(line)}</h2><p class="money">` +
+      item('초기 자본', r.benchmark[0]) +
+      item('전략 최종', last(r.equity), '--series-1') +
+      (r.strategy.key === 'buyhold' ? '' : item('매수 후 보유 최종', last(r.benchmark), '--series-2')) +
+      '</p>';
   }
 
   function renderKpis(r) {
@@ -333,7 +365,7 @@
       dir: f.side === 'buy' ? 'up' : 'down',
       color: f.side === 'buy' ? '--buy' : '--sell',
       legend: f.side === 'buy' ? '매수' : '매도',
-      label: `${f.side === 'buy' ? '매수' : '매도'} · ${f.action} ${fmtPrice(f.price)} × ${fmtNum(f.shares, f.shares % 1 ? 2 : 0)}주`,
+      label: `${f.side === 'buy' ? '매수' : '매도'} ${f.action} ${fmtPrice(f.price)} × ${fmtNum(f.shares, f.shares % 1 ? 2 : 0)}주`,
     }));
     const panels = [
       {
@@ -578,7 +610,7 @@
       const rowsV = o.grid[a];
       const colsV = o.grid[b];
       const lookup = new Map(o.rows.map((r) => [`${r.params[a]}|${r.params[b]}`, r.metrics[metric]]));
-      $('opt-chart-title').textContent = `${label} — 세로: ${s.params[a].label}, 가로: ${s.params[b].label}`;
+      $('opt-chart-title').textContent = `${label} (세로 ${s.params[a].label}, 가로 ${s.params[b].label})`;
       BT.charts.heatTable($('opt-chart'), {
         rowLabels: rowsV.map(String),
         colLabels: colsV.map(String),
@@ -653,7 +685,7 @@
     document.querySelectorAll('.tabs button').forEach((b) => (b.disabled = b.dataset.tab !== 'replay'));
     $('title').textContent = '리플레이 가상매매';
     $('subtitle').textContent = hideInfo ? '종목명과 날짜는 세션이 끝나면 공개됩니다.' : '';
-    for (const id of ['kpis', 'compare', 'monthly', 'trades', 'trade-count', 'data-table', 'data-summary', 'opt-table', 'opt-best', 'opt-chart']) $(id).replaceChildren();
+    for (const id of ['verdict', 'kpis', 'compare', 'monthly', 'trades', 'trade-count', 'data-table', 'data-summary', 'opt-table', 'opt-best', 'opt-chart']) $(id).replaceChildren();
     Object.values(state.charts).forEach((c) => c.clear());
     state.opt = null;
     $('opt-result').hidden = true;

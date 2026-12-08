@@ -65,9 +65,9 @@
     const f = U().fmtNum;
     const ps = Object.entries(ctx.params).map(([k, v]) => `${ctx.strategy.params[k].label} ${v}`).join(', ');
     $('rp-context').textContent =
-      `비교 전략: ${ctx.strategy.name}${ps ? ` (${ps})` : ''} · 초기 자본 ${U().fmtMoney(ctx.config.initialCapital)} · ` +
-      `수수료 ${f(ctx.config.commission * 100, 3)}% + $${f(ctx.config.commissionFixed, 2)} · 슬리피지 ${f(ctx.config.slippage * 10000, 1)}bp` +
-      (ctx.config.allowShort ? ' · 리플레이에서는 공매도 없이 매수만 할 수 있습니다' : '');
+      `비교 전략은 ${ctx.strategy.name}${ps ? ` (${ps})` : ''}입니다. 초기 자본 ${U().fmtMoney(ctx.config.initialCapital)}, ` +
+      `수수료 ${f(ctx.config.commission * 100, 3)}% + $${f(ctx.config.commissionFixed, 2)}, 슬리피지 ${f(ctx.config.slippage * 10000, 1)}bp.` +
+      (ctx.config.allowShort ? ' 리플레이에서는 공매도 없이 매수만 할 수 있습니다.' : '');
     if (ok) {
       const lo = BT.fmtDate(d.t[minHist]);
       const hi = BT.fmtDate(d.t[n - 2]);
@@ -133,12 +133,12 @@
       ['평가손익', `${st.unrealized < 0 ? '−' : ''}$${u.fmtNum(Math.abs(st.unrealized), 2)}`, st.shares ? `<div class="delta ${cls(st.unrealized)}">${pct(st.unrealized / (st.avgPrice * st.shares))}</div>` : ''],
       ['현금', u.fmtMoney(st.cash), ''],
       ['총자산', u.fmtMoney(st.equity), `<div class="delta ${cls(st.returnPct)}">${pct(st.returnPct)} <span class="muted">시작 대비</span></div>`],
-      ['현재가 (종가)', u.fmtPrice(st.price), `<div class="delta">${s.hide ? '' : BT.fmtDate(s._data.t[s.cursor]) + ' · '}${st.index + 1}번째 캔들</div>`],
+      ['현재가 (종가)', u.fmtPrice(st.price), `<div class="delta">${st.index + 1}번째 캔들${s.hide ? '' : ', ' + BT.fmtDate(s._data.t[s.cursor])}</div>`],
     ];
     $('rp-status').innerHTML = cards
       .map(([l, v, extra]) => `<div class="kpi"><div class="label">${l}</div><div class="value">${v}</div>${extra || '<div class="delta">&nbsp;</div>'}</div>`)
       .join('');
-    $('rp-chart-title').textContent = s.hide ? `숨긴 종목 · ${rel(s.cursor, s.start)}` : `${s.label} · ${BT.fmtDate(s._data.t[s.cursor])}`;
+    $('rp-chart-title').textContent = s.hide ? `숨긴 종목 (${rel(s.cursor, s.start)})` : `${s.label} ${BT.fmtDate(s._data.t[s.cursor])}`;
     $('rp-next').disabled = !st.canAdvance;
     $('rp-sell').disabled = st.shares === 0;
     if (!st.canAdvance) {
@@ -169,7 +169,7 @@
         dir: f.side === 'buy' ? 'up' : 'down',
         color: f.side === 'buy' ? '--buy' : '--sell',
         legend: f.side === 'buy' ? '내 매수' : '내 매도',
-        label: `${f.side === 'buy' ? '매수' : '매도'} ${u.fmtPrice(f.price)} × ${u.fmtNum(f.shares, f.shares % 1 ? 2 : 0)}주${f.memo ? ' · ' + u.esc(f.memo) : ''}`,
+        label: `${f.side === 'buy' ? '매수' : '매도'} ${u.fmtPrice(f.price)} × ${u.fmtNum(f.shares, f.shares % 1 ? 2 : 0)}주${f.memo ? ', 메모: ' + u.esc(f.memo) : ''}`,
       }));
     const xs = s.hide ? { labels: cut(v.t.map((_, i) => rel(i, s.start))) } : { t: cut(v.t) };
     const panels = [
@@ -313,6 +313,30 @@
   }
 
   // ------------------------------------------------------------ 결과
+  // 결과 머리 문장: 내 매매가 규칙 전략과 단순 보유보다 나았는지
+  function verdictLine(r) {
+    const u = U();
+    const tr = (x) => x.metrics.total_return;
+    const mine = tr(r.mine);
+    const signed = `${mine > 0 ? '+' : mine < 0 ? '−' : ''}${u.fmtNum(Math.abs(mine) * 100, 1)}%`;
+    const others = [
+      [ENTITY.rule.name, r.rule],
+      [ENTITY.hold.name, r.hold],
+    ].filter(([, x]) => x && Number.isFinite(tr(x)) && Number.isFinite(mine));
+    if (!others.length) return `내 매매 수익률은 ${signed}입니다.`;
+    const parts = others.map(([name, x], k) => {
+      const diff = (mine - tr(x)) * 100;
+      const end = k === others.length - 1;
+      if (Math.abs(diff) < 0.05) {
+        const c = name.charCodeAt(name.length - 1) - 0xac00;
+        const wa = c >= 0 && c < 11172 && c % 28 ? '과' : '와'; // 받침 있으면 '과'
+        return `${name}${wa} 거의 ${end ? '같습니다' : '같고'}`;
+      }
+      return `${name}보다 ${u.fmtNum(Math.abs(diff), 1)}%p ${diff > 0 ? (end ? '높습니다' : '높고') : end ? '낮습니다' : '낮고'}`;
+    });
+    return `내 매매 수익률은 ${signed}로, ${parts.join(' ')}.`;
+  }
+
   function showResult(r, note) {
     ui.viewing = r;
     showPanel('result');
@@ -322,8 +346,9 @@
     const spec = BT.strategyByKey(r.strategy.key);
     const ps = Object.entries(r.strategy.params).map(([k, v]) => `${spec && spec.params[k] ? spec.params[k].label : k} ${v}`).join(', ');
     $('rp-result-head').innerHTML =
-      `${r.hidden ? '<span class="muted">공개:</span> ' : ''}<b>${u.esc(r.label)}</b> · ${first} ~ ${last} · ${r.t.length}개 캔들` +
-      ` · 비교 전략 ${u.esc(r.strategy.name)}${ps ? ` (${u.esc(ps)})` : ''}` +
+      `<div class="verdict"><h2>${u.esc(verdictLine(r))}</h2></div>` +
+      `<p class="rp-head-meta">${r.hidden ? '공개된 종목 ' : ''}<b>${u.esc(r.label)}</b>, ${first} ~ ${last}, 캔들 ${r.t.length}개, ` +
+      `비교 전략 ${u.esc(r.strategy.name)}${ps ? ` (${u.esc(ps)})` : ''}</p>` +
       (note ? `<div class="rp-msg">${u.esc(note)}</div>` : '');
 
     const rows = [
@@ -336,7 +361,7 @@
         const m = x ? x.metrics : null;
         return `<div class="kpi"><div class="label"><i class="swatch swatch-line" style="--c:var(${ENTITY[k].color})"></i>${ENTITY[k].name} 수익률</div>
           <div class="value">${m ? BT.formatMetric('total_return', m.total_return) : '-'}</div>
-          <div class="delta">${m ? `MDD ${BT.formatMetric('max_drawdown', m.max_drawdown)} · 샤프 ${BT.formatMetric('sharpe', m.sharpe)}` : '비교하려면 2개 이상 캔들이 필요합니다'}</div></div>`;
+          <div class="delta">${m ? `MDD ${BT.formatMetric('max_drawdown', m.max_drawdown)}, 샤프 ${BT.formatMetric('sharpe', m.sharpe)}` : '비교하려면 2개 이상 캔들이 필요합니다'}</div></div>`;
       })
       .join('');
 
@@ -386,7 +411,7 @@
             dir: f.side === 'buy' ? 'up' : 'down',
             color: f.side === 'buy' ? '--buy' : '--sell',
             legend: f.side === 'buy' ? '내 매수' : '내 매도',
-            label: `${f.side === 'buy' ? '매수' : '매도'} ${u.fmtPrice(f.price)}${f.memo ? ' · ' + u.esc(f.memo) : ''}`,
+            label: `${f.side === 'buy' ? '매수' : '매도'} ${u.fmtPrice(f.price)}${f.memo ? ', 메모: ' + u.esc(f.memo) : ''}`,
           })),
         },
       ],
