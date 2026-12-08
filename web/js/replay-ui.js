@@ -62,19 +62,14 @@
     const minHist = BT.replayMinHistory(ctx.strategy, ctx.params);
     const ok = n - minHist >= 3;
     $('rp-start').disabled = !ok;
-    const f = U().fmtNum;
-    const ps = Object.entries(ctx.params).map(([k, v]) => `${ctx.strategy.params[k].label} ${v}`).join(', ');
-    $('rp-context').textContent =
-      `비교 전략은 ${ctx.strategy.name}${ps ? ` (${ps})` : ''}입니다. 초기 자본 ${U().fmtMoney(ctx.config.initialCapital)}, ` +
-      `수수료 ${f(ctx.config.commission * 100, 3)}% + $${f(ctx.config.commissionFixed, 2)}, 슬리피지 ${f(ctx.config.slippage * 10000, 1)}bp.` +
-      (ctx.config.allowShort ? ' 리플레이에서는 공매도 없이 매수만 할 수 있습니다.' : '');
+    $('rp-context').textContent = ctx.config.allowShort ? '리플레이에서는 공매도 없이 매수만 할 수 있습니다.' : '';
     if (ok) {
       const lo = BT.fmtDate(d.t[minHist]);
       const hi = BT.fmtDate(d.t[n - 2]);
       $('rp-date').min = lo;
       $('rp-date').max = hi;
       if (!$('rp-date').value || $('rp-date').value < lo || $('rp-date').value > hi) $('rp-date').value = lo;
-      $('rp-range-hint').textContent = `지표 계산에 앞쪽 ${minHist}개 캔들이 필요해 ${lo} ~ ${hi} 사이에서 시작할 수 있습니다.`;
+      $('rp-range-hint').textContent = `${lo} ~ ${hi} 사이에서 시작할 수 있습니다.`;
     } else {
       $('rp-range-hint').textContent = `데이터가 너무 짧습니다. 지표 계산에 최소 ${minHist}개 캔들이 필요합니다.`;
     }
@@ -433,7 +428,7 @@
     const st = BT.replayStats(list);
     const u = U();
     const card = (label, value, sub) => `<div class="kpi"><div class="label">${label}</div><div class="value">${value}</div><div class="delta">${sub || '&nbsp;'}</div></div>`;
-    $('rp-stats').innerHTML = [
+    $('rp-stats').innerHTML = !list.length ? '' : [
       card('저장된 세션', `${st.sessions}`),
       card('누적 승률', BT.formatMetric('win_rate', st.winRate), `청산 ${st.trades}건 기준`),
       card('평균 손익비', st.payoff === Infinity ? '∞' : BT.formatMetric('profit_factor', st.payoff), `평균 수익 ${BT.formatMetric('avg_win', st.avgWin)} / 손실 ${BT.formatMetric('avg_loss', st.avgLoss)}`),

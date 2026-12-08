@@ -26,13 +26,8 @@
           <p class="hint" id="ticker-note"></p>
         </div>
         <div data-source="csv" hidden>
-          <label class="field">CSV 파일
-            <input type="file" id="csv" accept=".csv,text/csv">
-          </label>
-          <p class="hint">필요한 열: Date, Open, High, Low, Close (Volume, Adj Close 는 있으면 씁니다). Yahoo Finance 등에서 내려받은 일봉 CSV 를 그대로 올리면 됩니다.</p>
-        </div>
-        <div data-source="sample" hidden>
-          <p class="hint">무작위로 만든 가상의 주가입니다. 실제 종목이 아니므로 기능을 둘러볼 때만 쓰세요.</p>
+          <label class="field"><input type="file" id="csv" accept=".csv,text/csv" aria-label="CSV 파일"></label>
+          <p class="hint">Date, Open, High, Low, Close 열이 있는 일봉 CSV</p>
         </div>
         <div class="row2">
           <label class="field">시작일<input type="date" id="start"></label>
@@ -49,7 +44,7 @@
 
       <section class="group">
         <h2>2. 전략</h2>
-        <label class="field">전략<select id="strategy"></select></label>
+        <label class="field"><select id="strategy" aria-label="전략"></select></label>
         <p class="hint" id="strategy-desc"></p>
         <div id="params" class="row2"></div>
       </section>
@@ -129,7 +124,6 @@
 
     <section id="tab-opt" class="tab" hidden>
       <div class="card">
-        <p class="muted">여러 파라미터 조합을 한꺼번에 백테스트합니다. 같은 기간에서 가장 좋았던 값이 앞으로도 좋다는 보장은 없습니다(과최적화). 기간을 바꿔도 결과가 유지되는지 꼭 확인하세요.</p>
         <div id="opt-params" class="opt-params"></div>
         <div class="opt-run">
           <label class="field inline">정렬 기준<select id="opt-metric"></select></label>
@@ -160,7 +154,6 @@
           <h3>가격 데이터 <span class="muted" id="data-summary"></span></h3>
           <button type="button" class="btn" id="dl-data">CSV 다운로드</button>
         </div>
-        <p class="muted">최근 300개 봉만 표시합니다. 배당·액면분할이 반영된 수정주가입니다.</p>
         <div class="table-wrap tall"><table class="data" id="data-table"></table></div>
       </div>
     </section>
@@ -169,8 +162,7 @@
       <!-- 시작 전 -->
       <div id="rp-setup">
         <div class="card">
-          <div class="card-head"><h3>리플레이 가상매매</h3></div>
-          <p class="muted">불러온 데이터에서 시작 지점을 고르면 그 뒤의 캔들은 가려집니다. 한 캔들씩 넘기며 직접 사고팔고, 끝나면 같은 구간의 규칙 전략·단순 보유와 비교합니다. 전략과 수수료·슬리피지는 왼쪽 설정을 그대로 씁니다.</p>
+          <p class="muted">시작 지점 뒤의 캔들은 가려진 채로 한 캔들씩 넘기며 사고팝니다.</p>
           <div class="rp-setup-grid">
             <div>
               <div class="seg" role="radiogroup" aria-label="시작 지점">
@@ -214,7 +206,7 @@
             <span class="rp-sep"></span>
             <button type="button" class="btn rp-buy" id="rp-buy">매수 <kbd>B</kbd></button>
             <button type="button" class="btn rp-sell" id="rp-sell">매도 <kbd>S</kbd></button>
-            <div class="seg small" role="radiogroup" aria-label="매매 비율">
+            <div class="seg small" role="radiogroup" aria-label="매매 비율" title="매수는 현금의, 매도는 보유 수량의 비율. 마지막 캔들 종가에 체결">
               <label><input type="radio" name="rp-ratio" value="0.25"><span>25%</span></label>
               <label><input type="radio" name="rp-ratio" value="0.5"><span>50%</span></label>
               <label><input type="radio" name="rp-ratio" value="1" checked><span>100%</span></label>
@@ -227,7 +219,6 @@
             <span class="rp-grow"></span>
             <button type="button" class="btn" id="rp-finish">세션 종료</button>
           </div>
-          <p class="hint">매수는 현금의, 매도는 보유 수량의 선택한 비율만큼 지금 보이는 마지막 캔들 종가에 체결합니다.</p>
           <div class="rp-memo" id="rp-memo" hidden>
             <label for="rp-memo-input">매매 이유</label>
             <input type="text" id="rp-memo-input" maxlength="200" placeholder="한 줄 메모 (Enter 저장, Esc 건너뛰기)">
@@ -255,7 +246,7 @@
         <div class="card">
           <div class="card-head"><h3>자산 곡선 비교</h3></div>
           <div id="rp-equity"></div>
-          <p class="hint">체결 시점이 다릅니다: 내 매매는 보고 있던 캔들 종가, 규칙 전략은 신호 다음 캔들 시가에 체결됩니다. 수수료·슬리피지는 같은 설정을 씁니다. 단순 보유는 시작 캔들 종가에 사서 비용 없이 보유한 경우입니다.</p>
+          <p class="hint">내 매매는 캔들 종가, 규칙 전략은 다음 캔들 시가에 체결됩니다.</p>
         </div>
         <div class="grid2">
           <div class="card">
@@ -274,9 +265,6 @@
       </div>
     </section>
 
-    <footer class="foot muted">
-      신호는 다음 봉 시가에 체결됩니다. 과거 성과가 미래 수익을 보장하지 않습니다.
-    </footer>
   </main>
 </div>
 <script src="js/backtest.js"></script>

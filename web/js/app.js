@@ -80,7 +80,7 @@
       for (const t of index.tickers) $('ticker').add(new Option(t.name ? `${t.symbol} (${t.name})` : t.symbol, t.symbol));
       const preferred = index.tickers.find((t) => t.symbol === 'SPY') || index.tickers[0];
       $('ticker').value = preferred.symbol;
-      $('ticker-note').textContent = `종목 ${index.tickers.length}개, ${index.updated || '-'} 종가까지 받아 두었습니다.`;
+      $('ticker-note').textContent = index.updated ? `${index.updated} 종가까지` : '';
       setSource('tickers');
     } else {
       const radio = document.querySelector('input[name="source"][value="tickers"]');
@@ -433,7 +433,7 @@
     const d = state.sliced;
     if (!d) return;
     const n = d.t.length;
-    $('data-summary').textContent = `${n.toLocaleString()}봉`;
+    $('data-summary').textContent = `${n.toLocaleString()}봉 중 최근 ${Math.min(n, 300)}개, 수정주가`;
     const rows = [];
     for (let i = n - 1; i >= Math.max(0, n - 300); i--) {
       rows.push(`<tr><td>${BT.fmtDate(d.t[i])}</td><td>${fmtNum(d.open[i])}</td><td>${fmtNum(d.high[i])}</td><td>${fmtNum(d.low[i])}</td><td>${fmtNum(d.close[i])}</td><td>${Math.round(d.volume[i]).toLocaleString()}</td></tr>`);
