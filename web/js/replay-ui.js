@@ -27,7 +27,8 @@
    */
   function bucketBars(v, tf) {
     const n = v.t.length;
-    const out = { t: [], open: [], high: [], low: [], close: [], first: [], last: [], ofDay: new Array(n) };
+    const vol = v.volume || [];
+    const out = { t: [], open: [], high: [], low: [], close: [], volume: [], first: [], last: [], ofDay: new Array(n) };
     let key = null;
     for (let i = 0; i < n; i++) {
       const k = tf === 'week' ? Math.floor((v.t[i] / 86400000 + 3) / 7) : i; // 1970-01-01 은 목요일: +3 으로 월요일 시작
@@ -38,6 +39,7 @@
         out.high.push(v.high[i]);
         out.low.push(v.low[i]);
         out.close.push(v.close[i]);
+        out.volume.push(vol[i] || 0);
         out.first.push(i);
         out.last.push(i);
       } else {
@@ -45,6 +47,7 @@
         out.high[b] = Math.max(out.high[b], v.high[i]);
         out.low[b] = Math.min(out.low[b], v.low[i]);
         out.close[b] = v.close[i];
+        out.volume[b] += vol[i] || 0;
         out.last[b] = i;
       }
       out.ofDay[i] = out.t.length - 1;
@@ -244,6 +247,8 @@
         markers,
       },
     ];
+    const volPanel = volumePanel(cut(bars.volume), cut(bars.open), cut(bars.close));
+    if (volPanel) panels.push(volPanel);
     if (lowers.length) {
       panels.push({
         weight: 1,
@@ -255,7 +260,7 @@
     chart('rp-chart').setData({
       ...xs,
       xName: '',
-      height: lowers.length ? 500 : 420,
+      height: (lowers.length ? 500 : 420) + (volPanel ? 90 : 0),
       panels,
       padRight: Math.max(2, Math.round(Math.min(w, n) * 0.05)), // 현재 캔들이 오른쪽 끝에 붙지 않게
       drawings: ui.drawings,
@@ -281,6 +286,20 @@
         <td class="${cls}">${pnl}</td><td class="memo">${u.esc(f.memo || '')}</td></tr>`;
     });
     table.innerHTML = `<thead><tr>${head.map((h) => `<th>${h}</th>`).join('')}</tr></thead><tbody>${body.join('')}</tbody>`;
+  }
+
+  /** 거래량 패널. 거래량이 전부 0 이면 (CSV 에 거래량이 없을 때) 그리지 않는다. */
+  function volumePanel(volume, open, close) {
+    if (!volume || !volume.some((x) => x > 0)) return null;
+    return {
+      weight: 0.7,
+      yLabel: '거래량',
+      fmt: (x) => Math.round(x).toLocaleString('en-US'),
+      tickFmt: (x) => (x === 0 ? '0' : BT.charts.compact(x)),
+      series: [
+        { name: '거래량', kind: 'bars', values: volume, rising: close.map((c, i) => c >= open[i]), color: '--price', up: '--candle-up', down: '--candle-down', noLegend: true },
+      ],
+    };
   }
 
   function updateLinesButton() {
@@ -482,9 +501,10 @@
     });
     // 시작 전 캔들(최대 60개)도 보여 주고, 시작 지점에 세로 점선을 긋는다
     const b = r.bars;
+    const resVol = b.volume ? volumePanel(b.volume, b.open, b.close) : null; // 예전에 저장된 세션은 거래량이 없다
     chart('rp-result-price').setData({
       t: b.t,
-      height: 420,
+      height: resVol ? 510 : 420,
       drawings: r.drawings || [],
       xOffset: b.from,
       panels: [
@@ -502,6 +522,7 @@
             label: `${f.side === 'buy' ? '매수' : '매도'} ${u.fmtPrice(f.price)}${f.memo ? ', 메모: ' + u.esc(f.memo) : ''}`,
           })),
         },
+        ...(resVol ? [resVol] : []),
       ],
     });
   }

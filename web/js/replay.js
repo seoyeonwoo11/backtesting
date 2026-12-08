@@ -233,6 +233,7 @@
           high: d.high.slice(Math.max(0, s - 60), e + 1),
           low: d.low.slice(Math.max(0, s - 60), e + 1),
           close: d.close.slice(Math.max(0, s - 60), e + 1),
+          volume: d.volume ? d.volume.slice(Math.max(0, s - 60), e + 1) : undefined,
         },
         fills: this.acc.fills.map((f) => ({ ...f })),
         mine,

@@ -70,6 +70,7 @@
      *   xOffset: 0번 봉의 위치, editable: 우클릭으로 선 추가/삭제, onDrawingsChange: 바뀐 뒤 호출,
      *   toLocal/fromLocal: 선의 위치 ↔ 화면 봉 번호 변환 (주봉처럼 xOffset 으로 안 되는 경우),
      *   padRight: 마지막 봉 오른쪽에 비워 둘 봉 수
+     * 계열 kind: 'bars' 는 0 에서 올라가는 막대 (거래량). rising[i] 가 참이면 up 색, 아니면 down 색.
      * }
      */
     constructor(container) {
@@ -179,6 +180,10 @@
       let lo = Infinity;
       let hi = -Infinity;
       for (const s of p.series) {
+        if (s.kind === 'bars') {
+          lo = Math.min(lo, 0);
+          hi = Math.max(hi, 0);
+        }
         for (const arr of s.kind === 'candle' ? [s.high, s.low] : [s.values]) {
           for (const v of arr) if (Number.isFinite(v) && (!p.log || v > 0)) {
             if (v < lo) lo = v;
@@ -352,6 +357,10 @@
             this.drawCandles(ctx, s, sc, box, color, surface, s.up && cssVar(el, s.up), s.down && cssVar(el, s.down));
             continue;
           }
+          if (s.kind === 'bars') {
+            this.drawBars(ctx, s, sc, box, color, s.up && cssVar(el, s.up), s.down && cssVar(el, s.down));
+            continue;
+          }
           if (s.fill) {
             const y0 = sc.y(0);
             ctx.fillStyle = color;
@@ -446,7 +455,7 @@
     /** up/down 색이 있으면 상승·하락을 색으로 채우고, 없으면 한 색으로 (상승은 속이 빈) 그린다. */
     drawCandles(ctx, s, sc, box, color, surface, upColor, downColor) {
       const n = this.n();
-      const bw = Math.max(1, Math.min(14, (box.w / Math.max(n, 1)) * 0.68));
+      const bw = Math.max(1, Math.min(14, (box.w / Math.max(this.span(), 1)) * 0.68));
       ctx.lineWidth = 1;
       for (let i = 0; i < n; i++) {
         const o = s.open[i];
@@ -470,6 +479,24 @@
         ctx.fillRect(x - bw / 2, top, bw, hgt);
         ctx.strokeRect(x - bw / 2, top, bw, hgt);
       }
+    }
+
+    /** 막대: 0 에서 값까지. 캔들과 같은 폭, 조금 옅게. */
+    drawBars(ctx, s, sc, box, color, upColor, downColor) {
+      const n = this.n();
+      const bw = Math.max(1, Math.min(14, (box.w / Math.max(this.span(), 1)) * 0.68));
+      const y0 = sc.y(0);
+      ctx.save();
+      ctx.globalAlpha = 0.6;
+      for (let i = 0; i < n; i++) {
+        const v = s.values[i];
+        if (!Number.isFinite(v) || v <= 0) continue;
+        const x = Math.round(this.xOf(i, box)) + 0.5;
+        const y = sc.y(v);
+        ctx.fillStyle = s.rising ? (s.rising[i] ? upColor || color : downColor || color) : color;
+        ctx.fillRect(x - bw / 2, y, bw, Math.max(1, y0 - y));
+      }
+      ctx.restore();
     }
 
     /** 그린 내용을 모두 지운다 (화면에 남은 데이터가 없도록). */
@@ -687,7 +714,7 @@
         ctx.stroke();
         for (const s of p.series) {
           const v = s.values[i];
-          if (!Number.isFinite(v) || (p.log && v <= 0)) continue;
+          if (s.kind === 'bars' || !Number.isFinite(v) || (p.log && v <= 0)) continue;
           ctx.beginPath();
           ctx.arc(x, this.scales[k].y(v), 4, 0, Math.PI * 2);
           ctx.fillStyle = cssVar(el, s.color);
