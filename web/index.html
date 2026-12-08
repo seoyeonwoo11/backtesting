@@ -199,6 +199,7 @@
             <span class="rp-chart-tools">
               <span class="muted" title="우클릭한 채로 끌면 추세선, 우클릭만 하면 수평선, 선 위에서 우클릭하면 지웁니다">우클릭으로 선 긋기</span>
               <button type="button" class="btn" id="rp-lines-clear" hidden>선 지우기</button>
+              <select id="rp-tf" aria-label="봉 단위"><option value="day" selected>일봉</option><option value="week">주봉</option></select>
               <label class="field inline">표시 캔들
               <select id="rp-window"><option value="60">60개</option><option value="120" selected>120개</option><option value="250">250개</option></select>
               </label>
@@ -210,13 +211,14 @@
             <span class="rp-sep"></span>
             <button type="button" class="btn rp-buy" id="rp-buy">매수 <kbd>B</kbd></button>
             <button type="button" class="btn rp-sell" id="rp-sell">매도 <kbd>S</kbd></button>
-            <div class="seg small" role="radiogroup" aria-label="매매 비율" title="매수는 현금의, 매도는 보유 수량의 비율. 금액은 매수에 쓸 돈(수수료 포함) 또는 현재가 기준으로 팔 금액. 마지막 캔들 종가에 체결">
+            <div class="seg small" role="radiogroup" aria-label="매매 비율" title="매수는 현금의, 매도는 보유 수량의 비율. 금액은 매수에 쓸 돈(수수료 포함) 또는 현재가 기준으로 팔 금액. 수량은 사고팔 주식 수. 마지막 캔들 종가에 체결">
               <label><input type="radio" name="rp-ratio" value="0.25"><span>25%</span></label>
               <label><input type="radio" name="rp-ratio" value="0.5"><span>50%</span></label>
               <label><input type="radio" name="rp-ratio" value="1" checked><span>100%</span></label>
               <label><input type="radio" name="rp-ratio" value="amount"><span>금액</span></label>
+              <label><input type="radio" name="rp-ratio" value="shares"><span>수량</span></label>
             </div>
-            <label class="rp-amount"><span aria-hidden="true">$</span><input type="number" id="rp-amount" min="0" step="100" placeholder="금액" aria-label="매매 금액 ($)"></label>
+            <label class="rp-amount"><span id="rp-unit-pre" aria-hidden="true">$</span><input type="number" id="rp-amount" min="0" step="100" placeholder="금액" aria-label="매매 금액 ($)"><span id="rp-unit-post" aria-hidden="true" hidden>주</span></label>
             <span class="rp-sep"></span>
             <span class="rp-group">
             <button type="button" class="btn" id="rp-play-btn">▶ 자동 재생 <kbd>Space</kbd></button>

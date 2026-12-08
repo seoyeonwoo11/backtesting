@@ -250,3 +250,41 @@ return res;
     )
     for held, want, got in out:
         assert got == want, (held, want, got)
+
+
+def test_share_count_buy_and_sell_exact():
+    out = run_js(
+        FLAT
+        + """
+const res = [];
+for (const [cap, comm, fixed, slip, n] of [[10000, 0.001, 1, 0.001, 37], [10000, 0, 0, 0, 100], [3000, 0.002, 2.5, 0.0005, 29], [10000, 0.001, 1, 0.001, 1]]) {
+  const d = flat([100, 100, 100, 100, 100, 100]);
+  const s = new BT.ReplaySession({ data: d, label: 'X', strategy: BT.strategyByKey('buyhold'), params: {},
+    config: { initialCapital: cap, commission: comm, commissionFixed: fixed, slippage: slip }, startIndex: 2 });
+  let buy = null, err = null;
+  try { buy = s.buyShares(n); } catch (e) { err = e.message; }
+  res.push({ n, got: buy && buy.shares, err, cash: s.status().cash });
+}
+// 매도 n주, 보유보다 많으면 오류, 정수 아님 오류
+const d = flat([100, 100, 100, 100, 100, 100]);
+const s = new BT.ReplaySession({ data: d, label: 'X', strategy: BT.strategyByKey('buyhold'), params: {},
+  config: { initialCapital: 10000, commission: 0, commissionFixed: 0, slippage: 0 }, startIndex: 2 });
+s.buyShares(50);
+const errs = [];
+for (const fn of [() => s.sellShares(51), () => s.sellShares(2.5), () => s.buyShares(0), () => s.buyShares(1000)]) {
+  try { fn(); errs.push(null); } catch (e) { errs.push(e.message); }
+}
+const part = s.sellShares(7).shares;
+const rest = s.sellShares(43).shares;
+return { res, errs, part, rest, left: s.status().shares };
+"""
+    )
+    r = out["res"]
+    assert r[0]["got"] == 37 and r[1]["got"] == 100 and r[3]["got"] == 1
+    # 3000 / (100 × 1.0005 × 1.002) ≈ 29.9 주까지 가능 → 29주
+    assert r[2]["got"] == 29 and r[2]["cash"] >= 0
+    assert "보유 수량(50주)보다 많습니다" in out["errs"][0]
+    assert "정수" in out["errs"][1]
+    assert out["errs"][2] == "매매 수량을 입력하세요."
+    assert "필요합니다" in out["errs"][3]
+    assert out["part"] == 7 and out["rest"] == 43 and out["left"] == 0

@@ -18,14 +18,74 @@
     viewing: null, // 결과 화면에 띄운 세션
     charts: {},
     drawings: [], // 진행 중 세션에 우클릭으로 그은 선 (봉 위치는 데이터 전체 기준)
+    inputMode: 'amount', // 입력 칸이 금액('amount')인지 수량('shares')인지
   };
+
+  /**
+   * 일봉 보기를 tf 단위 봉으로 묶는다. week 는 월~일을 한 봉으로 (지금 주는 현재 캔들까지만 모인 봉).
+   * first/last 는 각 봉에 들어간 첫/마지막 일봉 번호.
+   */
+  function bucketBars(v, tf) {
+    const n = v.t.length;
+    const out = { t: [], open: [], high: [], low: [], close: [], first: [], last: [], ofDay: new Array(n) };
+    let key = null;
+    for (let i = 0; i < n; i++) {
+      const k = tf === 'week' ? Math.floor((v.t[i] / 86400000 + 3) / 7) : i; // 1970-01-01 은 목요일: +3 으로 월요일 시작
+      if (k !== key) {
+        key = k;
+        out.t.push(v.t[i]);
+        out.open.push(v.open[i]);
+        out.high.push(v.high[i]);
+        out.low.push(v.low[i]);
+        out.close.push(v.close[i]);
+        out.first.push(i);
+        out.last.push(i);
+      } else {
+        const b = out.t.length - 1;
+        out.high[b] = Math.max(out.high[b], v.high[i]);
+        out.low[b] = Math.min(out.low[b], v.low[i]);
+        out.close[b] = v.close[i];
+        out.last[b] = i;
+      }
+      out.ofDay[i] = out.t.length - 1;
+    }
+    return out;
+  }
+
+  /**
+   * 선의 위치(일봉 번호) ↔ 화면 봉 번호. 각 봉의 마지막 일봉을 기준점으로 잇고, 양 끝 밖은 평균 간격으로 늘린다.
+   * 일봉이면 그대로 (번호 − off) 가 된다.
+   */
+  function axisMap(anchors, off) {
+    const K = anchors.length;
+    const slope = K > 1 ? (anchors[K - 1] - anchors[0]) / (K - 1) : 1;
+    const toBar = (d) => {
+      if (d <= anchors[0]) return (d - anchors[0]) / slope;
+      if (d >= anchors[K - 1]) return K - 1 + (d - anchors[K - 1]) / slope;
+      let lo = 0;
+      let hi = K - 1;
+      while (hi - lo > 1) {
+        const m = (lo + hi) >> 1;
+        if (anchors[m] <= d) lo = m;
+        else hi = m;
+      }
+      return lo + (d - anchors[lo]) / (anchors[hi] - anchors[lo]);
+    };
+    const toDay = (b) => {
+      if (b <= 0) return anchors[0] + b * slope;
+      if (b >= K - 1) return anchors[K - 1] + (b - (K - 1)) * slope;
+      const lo = Math.floor(b);
+      return anchors[lo] + (b - lo) * (anchors[lo + 1] - anchors[lo]);
+    };
+    return { toLocal: (d) => toBar(d) - off, fromLocal: (x) => toDay(x + off) };
+  }
 
   function chart(id) {
     if (!ui.charts[id]) ui.charts[id] = new BT.charts.TimeChart($(id));
     return ui.charts[id];
   }
 
-  const ratioMode = () => document.querySelector('input[name="rp-ratio"]:checked').value; // '0.25' | '0.5' | '1' | 'amount'
+  const ratioMode = () => document.querySelector('input[name="rp-ratio"]:checked').value; // '0.25' | '0.5' | '1' | 'amount' | 'shares'
   const rel = (i, start) => {
     const k = i - start;
     return k === 0 ? 'D0' : `D${k > 0 ? '+' : ''}${k}`;
@@ -150,33 +210,36 @@
     const s = ui.session;
     if (!s || $('rp-play').hidden) return;
     const v = s.view(); // 0 ~ 현재 캔들까지만
-    const n = v.t.length;
-    const lines = s.strategy.indicators(v, s.params); // 보이는 구간으로만 지표 계산
+    const lines = s.strategy.indicators(v, s.params); // 보이는 구간으로만 지표 계산 (일봉 기준)
+    const tf = $('rp-tf').value;
+    const bars = bucketBars(v, tf);
+    const n = bars.t.length;
     const w = Number($('rp-window').value);
     const off = Math.max(0, n - w);
     const cut = (arr) => arr.slice(off);
+    const atBar = (arr) => bars.last.map((i) => arr[i]); // 지표는 각 봉의 마지막 날 값
     const overlays = lines.filter((x) => x.overlay);
     const lowers = lines.filter((x) => !x.overlay);
     const u = U();
     const markers = s.acc.fills
-      .filter((f) => f.i >= off)
+      .filter((f) => bars.ofDay[f.i] >= off)
       .map((f) => ({
-        i: f.i - off,
-        y: f.side === 'buy' ? v.low[f.i] : v.high[f.i],
+        i: bars.ofDay[f.i] - off,
+        y: f.side === 'buy' ? bars.low[bars.ofDay[f.i]] : bars.high[bars.ofDay[f.i]],
         dir: f.side === 'buy' ? 'up' : 'down',
         color: f.side === 'buy' ? '--buy' : '--sell',
         legend: f.side === 'buy' ? '내 매수' : '내 매도',
         label: `${f.side === 'buy' ? '매수' : '매도'} ${u.fmtPrice(f.price)} × ${u.fmtNum(f.shares, f.shares % 1 ? 2 : 0)}주${f.memo ? ', 메모: ' + u.esc(f.memo) : ''}`,
       }));
-    const xs = s.hide ? { labels: cut(v.t.map((_, i) => rel(i, s.start))) } : { t: cut(v.t) };
+    const xs = s.hide ? { labels: cut(bars.first.map((i) => rel(i, s.start))) } : { t: cut(bars.t) };
     const panels = [
       {
         weight: 2.6,
         yLabel: '가격 ($)',
         fmt: u.fmtPrice,
         series: [
-          { name: '캔들', kind: 'candle', color: '--price', up: '--candle-up', down: '--candle-down', open: cut(v.open), high: cut(v.high), low: cut(v.low), close: cut(v.close), values: cut(v.close) },
-          ...overlays.map((x, k) => ({ name: x.name, values: cut(x.values), color: OVERLAY_COLORS[k % OVERLAY_COLORS.length], width: 1.4 })),
+          { name: tf === 'week' ? '주봉' : '캔들', kind: 'candle', color: '--price', up: '--candle-up', down: '--candle-down', open: cut(bars.open), high: cut(bars.high), low: cut(bars.low), close: cut(bars.close), values: cut(bars.close) },
+          ...overlays.map((x, k) => ({ name: x.name, values: cut(atBar(x.values)), color: OVERLAY_COLORS[k % OVERLAY_COLORS.length], width: 1.4 })),
         ],
         markers,
       },
@@ -186,7 +249,7 @@
         weight: 1,
         fmt: (x) => u.fmtNum(x, 2),
         hlines: lowers.flatMap((x) => x.levels || []),
-        series: lowers.map((x, k) => ({ name: x.name, values: cut(x.values), color: OVERLAY_COLORS[k % OVERLAY_COLORS.length], width: 1.4 })),
+        series: lowers.map((x, k) => ({ name: x.name, values: cut(atBar(x.values)), color: OVERLAY_COLORS[k % OVERLAY_COLORS.length], width: 1.4 })),
       });
     }
     chart('rp-chart').setData({
@@ -194,8 +257,9 @@
       xName: '',
       height: lowers.length ? 500 : 420,
       panels,
+      padRight: Math.max(2, Math.round(Math.min(w, n) * 0.05)), // 현재 캔들이 오른쪽 끝에 붙지 않게
       drawings: ui.drawings,
-      xOffset: off,
+      ...axisMap(bars.last, off),
       editable: true,
       onDrawingsChange: updateLinesButton,
     });
@@ -259,7 +323,9 @@
       const fill =
         mode === 'amount'
           ? side === 'buy' ? s.buyAmount(amount) : s.sellAmount(amount)
-          : side === 'buy' ? s.buy(Number(mode)) : s.sell(Number(mode));
+          : mode === 'shares'
+            ? side === 'buy' ? s.buyShares(amount) : s.sellShares(amount)
+            : side === 'buy' ? s.buy(Number(mode)) : s.sell(Number(mode));
       setMsg('');
       ui.pending = fill;
       $('rp-memo').hidden = false;
@@ -504,11 +570,26 @@
     );
     $('rp-start').addEventListener('click', startSession);
     $('rp-next').addEventListener('click', next);
-    const amountRadio = document.querySelector('input[name="rp-ratio"][value="amount"]');
+    // 입력 칸 하나를 금액/수량이 같이 쓴다. 칸에 입력하면 마지막으로 고른 쪽(기본 금액)이 선택된다.
+    const radio = (v) => document.querySelector(`input[name="rp-ratio"][value="${v}"]`);
+    const setInputMode = (m) => {
+      ui.inputMode = m;
+      const box = $('rp-amount');
+      $('rp-unit-pre').hidden = m !== 'amount';
+      $('rp-unit-post').hidden = m !== 'shares';
+      box.placeholder = m === 'shares' ? '수량' : '금액';
+      box.step = m === 'shares' ? '1' : '100';
+      box.setAttribute('aria-label', m === 'shares' ? '매매 수량 (주)' : '매매 금액 ($)');
+    };
     $('rp-amount').addEventListener('input', () => {
-      amountRadio.checked = true;
+      radio(ui.inputMode).checked = true;
     });
-    amountRadio.addEventListener('change', () => $('rp-amount').focus());
+    for (const m of ['amount', 'shares']) {
+      radio(m).addEventListener('change', () => {
+        setInputMode(m);
+        $('rp-amount').focus();
+      });
+    }
     $('rp-lines-clear').addEventListener('click', () => {
       ui.drawings.length = 0;
       renderPlayChart();
@@ -523,6 +604,7 @@
       }
     });
     $('rp-window').addEventListener('change', renderPlayChart);
+    $('rp-tf').addEventListener('change', renderPlayChart);
     $('rp-finish').addEventListener('click', finish);
     $('rp-memo-save').addEventListener('click', () => {
       savePendingMemo();

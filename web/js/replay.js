@@ -124,9 +124,42 @@
       let qty = x / p;
       if (!this.config.fractionalShares) qty = Math.floor(qty + 1e-9);
       if (qty <= 0) throw new Error(`1주 가격(${money(p)})보다 작은 금액입니다.`);
-      if (qty >= held) return this.sell(1);
+      return this.sellShares(Math.min(qty, held));
+    }
+
+    checkShares(n) {
+      const q = Number(n);
+      if (!(q > 0) || !Number.isFinite(q)) throw new Error('매매 수량을 입력하세요.');
+      if (!this.config.fractionalShares && Math.abs(q - Math.round(q)) > 1e-9) throw new Error('수량은 정수로 입력하세요. 소수점 주식은 왼쪽 매매 설정에서 허용할 수 있습니다.');
+      return this.config.fractionalShares ? q : Math.round(q);
+    }
+
+    /**
+     * n주 매수. acc.open 은 (현금 × 비율 − 건당 수수료) 로 살 수 있는 만큼 사므로,
+     * n주 값(슬리피지·수수료 포함)에 반 주 몫을 더한 금액을 비율로 넘겨 내림해도 정확히 n주가 되게 한다.
+     */
+    buyShares(n) {
+      this.assertActive();
+      const q = this.checkShares(n);
+      const c = this.config;
+      const unit = this.price() * (1 + c.slippage) * (1 + c.commission); // 1주에 드는 돈 (건당 수수료 제외)
+      const need = q * unit + c.commissionFixed;
+      const cash = this.acc.cash;
+      if (need > cash + 1e-9) throw new Error(`${q}주를 사려면 ${money(need)}이 필요합니다. 현금은 ${money(cash)}입니다.`);
+      const budget = c.fractionalShares ? need : Math.min(cash, need + 0.5 * unit);
+      return this.buy(Math.min(1, budget / cash));
+    }
+
+    /** n주 매도 (보유 수량을 넘으면 오류). */
+    sellShares(n) {
+      this.assertActive();
+      const q = this.checkShares(n);
+      const held = Math.abs(this.acc.shares);
+      if (!held) throw new Error('보유한 주식이 없습니다.');
+      if (q > held + 1e-9) throw new Error(`보유 수량(${held}주)보다 많습니다.`);
+      if (q >= held - 1e-9) return this.sell(1);
       // acc.close 는 보유 수량 × 비율을 내림한다: 정수 주식이면 0.5주를 더해 부동소수점 오차로 1주가 깎이지 않게 한다
-      return this.sell(this.config.fractionalShares ? qty / held : (qty + 0.5) / held);
+      return this.sell(this.config.fractionalShares ? q / held : (q + 0.5) / held);
     }
 
     setMemo(fill, text) {

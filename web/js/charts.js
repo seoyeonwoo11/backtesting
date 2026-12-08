@@ -67,7 +67,9 @@
      *   panels: [{ weight, yLabel, log, fmt, hlines: [], vlines: [봉 위치], series: [{ name, values, color, width, fill, dash, points }],
      *              markers: [{ i, y, color, dir: 'up'|'down', label }] }],
      *   drawings: [{ h: 가격 } | { a: [i, 가격], b: [i, 가격] }]  첫 패널에 그릴 선 (i 는 xOffset 을 더한 위치),
-     *   xOffset: 0번 봉의 위치, editable: 우클릭으로 선 추가/삭제, onDrawingsChange: 바뀐 뒤 호출
+     *   xOffset: 0번 봉의 위치, editable: 우클릭으로 선 추가/삭제, onDrawingsChange: 바뀐 뒤 호출,
+     *   toLocal/fromLocal: 선의 위치 ↔ 화면 봉 번호 변환 (주봉처럼 xOffset 으로 안 되는 경우),
+     *   padRight: 마지막 봉 오른쪽에 비워 둘 봉 수
      * }
      */
     constructor(container) {
@@ -155,9 +157,22 @@
       return { w, h, boxes };
     }
 
+    /** 가로축 전체가 몇 봉 간격인지 (오른쪽 여백 포함). */
+    span() {
+      return Math.max(0, this.n() - 1) + ((this.spec && this.spec.padRight) || 0);
+    }
+
     xOf(i, box) {
-      const n = this.n();
-      return n <= 1 ? box.x + box.w / 2 : box.x + (i / (n - 1)) * box.w;
+      const span = this.span();
+      return span <= 0 ? box.x + box.w / 2 : box.x + (i / span) * box.w;
+    }
+
+    toLocal(pos) {
+      return this.spec.toLocal ? this.spec.toLocal(pos) : pos - (this.spec.xOffset || 0);
+    }
+
+    fromLocal(i) {
+      return this.spec.fromLocal ? this.spec.fromLocal(i) : i + (this.spec.xOffset || 0);
     }
 
     scaleFor(p, box) {
@@ -474,7 +489,7 @@
       const box = this.boxes[0];
       const x = e.clientX - rect.left;
       const n = this.n();
-      let i = Math.round(((x - box.x) / box.w) * (n - 1));
+      let i = Math.round(((x - box.x) / box.w) * this.span());
       i = Math.max(0, Math.min(n - 1, i));
       this.setHover(i, e.clientX - rect.left, e.clientY - rect.top);
     }
@@ -519,9 +534,8 @@
 
     // ------------------------------------------------------------ 선 긋기
     linePx(d, box, sc) {
-      const off = this.spec.xOffset || 0;
       if (d.h !== undefined) return { x1: box.x, y1: sc.y(d.h), x2: box.x + box.w, y2: sc.y(d.h) };
-      return { x1: this.xOf(d.a[0] - off, box), y1: sc.y(d.a[1]), x2: this.xOf(d.b[0] - off, box), y2: sc.y(d.b[1]) };
+      return { x1: this.xOf(this.toLocal(d.a[0]), box), y1: sc.y(d.a[1]), x2: this.xOf(this.toLocal(d.b[0]), box), y2: sc.y(d.b[1]) };
     }
 
     drawLines(ctx, box, sc, list, preview) {
@@ -564,9 +578,9 @@
       const x = e.clientX - rect.left;
       const y = e.clientY - rect.top;
       if (inside && (x < box.x || x > box.x + box.w || y < box.y || y > box.y + box.h)) return null;
-      const n = this.n();
-      const i = n <= 1 ? 0 : ((x - box.x) / box.w) * (n - 1);
-      return { x, y, i: i + (this.spec.xOffset || 0), v: this.scales[0].v(y) };
+      const span = this.span();
+      const i = span <= 0 ? 0 : ((x - box.x) / box.w) * span;
+      return { x, y, i: this.fromLocal(i), v: this.scales[0].v(y) };
     }
 
     hitLine(pt) {
