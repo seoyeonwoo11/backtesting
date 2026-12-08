@@ -282,156 +282,217 @@
   });
 
   /*
-   * 체결 규칙
-   * - t 봉 종가의 신호는 t+1 봉 시가에 체결한다.
-   * - 손절/익절은 봉 안의 고가·저가로 판정하고, 갭이 생기면 시가에 체결한다.
-   *   같은 봉에서 둘 다 닿으면 손절로 본다.
-   * - 손절/익절 후에는 신호가 한 번 바뀌기 전까지 같은 방향으로 재진입하지 않는다.
-   * - 매수는 (1 + 슬리피지), 매도는 (1 - 슬리피지) 가격에 체결한다.
+   * 계좌: 체결, 수수료, 슬리피지, 현금·수량·평균 단가, 체결/거래 기록을 맡는다.
+   * 규칙 전략(runBacktest)과 리플레이 가상매매가 같은 계좌 코드를 쓴다.
+   * - 사는 쪽은 (1 + 슬리피지), 파는 쪽은 (1 - 슬리피지) 가격에 체결한다.
+   * - 수수료 = 체결금액 × 수수료율 + 건당 고정 수수료.
+   * - 같은 방향으로 추가 진입하면 평균 단가를 갱신하고, 일부 청산하면 매수 수수료를
+   *   청산 수량만큼 나눠 손익에 반영한다 (한 번에 사고 한 번에 팔면 단순 계산과 같다).
    */
-  BT.runBacktest = function (d, strategy, params, cfgIn) {
+  BT.createAccount = function (cfgIn, t) {
     const cfg = Object.assign(BT.defaultConfig(), cfgIn || {});
-    const n = d.close.length;
-    if (n < 2) throw new Error('백테스트하려면 최소 2개 봉이 필요합니다.');
-    if (!(cfg.positionSize > 0 && cfg.positionSize <= 1)) throw new Error('투입 비율은 0 초과 1 이하여야 합니다.');
-    const sl = cfg.stopLoss > 0 ? cfg.stopLoss : null;
-    const tp = cfg.takeProfit > 0 ? cfg.takeProfit : null;
     const { slippage: slip, commission: comm, commissionFixed: fixed } = cfg;
+    const acc = {
+      cfg,
+      cash: cfg.initialCapital,
+      shares: 0, // 부호 있음 (숏이면 음수)
+      dir: 0, // +1 롱, -1 숏, 0 없음
+      avgPrice: 0, // 슬리피지 반영 평균 체결가
+      entryFee: 0, // 아직 청산되지 않은 수량의 매수(진입) 수수료
+      entryIdx: -1, // 현재 포지션의 첫 진입 봉
+      fills: [],
+      trades: [],
+    };
+    acc.fee = (notional) => notional * comm + fixed;
 
-    let signals = strategy.signals(d, params, cfg.allowShort).map((v) => (isNum(v) ? Math.sign(v) : 0));
-    if (!cfg.allowShort) signals = signals.map((v) => Math.max(v, 0));
-    const target = signals.map((_, i) => (i === 0 ? 0 : signals[i - 1]));
-
-    const { t, open: o, high: h, low: l, close: c } = d;
-    let cash = cfg.initialCapital;
-    let shares = 0;
-    let dir = 0;
-    let entryPrice = 0;
-    let entryFee = 0;
-    let entryIdx = -1;
-    let blocked = 0;
-    const equity = new Array(n);
-    const position = new Array(n);
-    const trades = [];
-    const fills = [];
-    const fee = (notional) => notional * comm + fixed;
-
-    function openPos(i, side, raw) {
+    /** side 방향으로 (현금 × fraction) 만큼 진입/추가. 체결되면 체결 기록, 못 하면 null. */
+    acc.open = function (i, side, raw, fraction, extra) {
+      if (acc.dir !== 0 && acc.dir !== side) throw new Error('반대 방향 포지션을 먼저 청산해야 합니다.');
       const price = side > 0 ? raw * (1 + slip) : raw * (1 - slip);
-      const budget = cash * cfg.positionSize - fixed;
-      if (budget <= 0) return;
+      const budget = acc.cash * fraction - fixed;
+      if (budget <= 0) return null;
       let qty = budget / (price * (1 + comm));
       if (!cfg.fractionalShares) qty = Math.floor(qty);
-      if (qty <= 0) return;
-      const f = fee(qty * price);
-      if (side > 0) {
-        cash -= qty * price + f;
-        shares = qty;
-      } else {
-        cash += qty * price - f;
-        shares = -qty;
-      }
-      dir = side;
-      entryPrice = price;
-      entryFee = f;
-      entryIdx = i;
-      fills.push({ i, t: t[i], price, side: side > 0 ? 'buy' : 'sell', action: '진입', shares: qty });
-    }
+      if (qty <= 0) return null;
+      const f = acc.fee(qty * price);
+      if (side > 0) acc.cash -= qty * price + f;
+      else acc.cash += qty * price - f;
+      const held = Math.abs(acc.shares);
+      acc.avgPrice = held === 0 ? price : (acc.avgPrice * held + price * qty) / (held + qty);
+      acc.entryFee += f;
+      if (acc.dir === 0) acc.entryIdx = i;
+      acc.dir = side;
+      acc.shares = side * (held + qty);
+      const fill = Object.assign({ i, t: t[i], price, side: side > 0 ? 'buy' : 'sell', action: '진입', shares: qty, fee: f, pnl: null }, extra);
+      acc.fills.push(fill);
+      return fill;
+    };
 
-    function closePos(i, raw, reason) {
-      const qty = Math.abs(shares);
+    /** 보유 수량의 fraction 만큼 청산. 체결 기록을 돌려주고, 청산분은 거래 기록에 남긴다. */
+    acc.close = function (i, raw, fraction, reason, extra) {
+      if (acc.dir === 0) return null;
+      const held = Math.abs(acc.shares);
+      let qty = fraction >= 1 ? held : held * fraction;
+      if (fraction < 1 && !cfg.fractionalShares) qty = Math.floor(qty);
+      if (qty <= 0) return null;
+      const dir = acc.dir;
       const price = dir > 0 ? raw * (1 - slip) : raw * (1 + slip);
-      const f = fee(qty * price);
+      const f = acc.fee(qty * price);
       let gross;
       if (dir > 0) {
-        cash += qty * price - f;
-        gross = (price - entryPrice) * qty;
+        acc.cash += qty * price - f;
+        gross = (price - acc.avgPrice) * qty;
       } else {
-        cash -= qty * price + f;
-        gross = (entryPrice - price) * qty;
+        acc.cash -= qty * price + f;
+        gross = (acc.avgPrice - price) * qty;
       }
-      const pnl = gross - entryFee - f;
-      trades.push({
+      const feeShare = qty === held ? acc.entryFee : (acc.entryFee * qty) / held;
+      const pnl = gross - feeShare - f;
+      acc.trades.push({
         direction: dir > 0 ? '롱' : '숏',
-        entryT: t[entryIdx],
-        entryPrice,
+        entryT: t[acc.entryIdx],
+        entryPrice: acc.avgPrice,
         exitT: t[i],
         exitPrice: price,
         shares: qty,
         pnl,
-        returnPct: pnl / (entryPrice * qty),
-        barsHeld: i - entryIdx,
+        returnPct: pnl / (acc.avgPrice * qty),
+        barsHeld: i - acc.entryIdx,
         exitReason: reason,
         isOpen: false,
+        fees: feeShare + f,
       });
-      fills.push({ i, t: t[i], price, side: dir > 0 ? 'sell' : 'buy', action: reason, shares: qty });
-      shares = 0;
-      dir = 0;
-      entryIdx = -1;
-    }
+      const fill = Object.assign({ i, t: t[i], price, side: dir > 0 ? 'sell' : 'buy', action: reason, shares: qty, fee: f, pnl }, extra);
+      acc.fills.push(fill);
+      if (qty === held) {
+        acc.shares = 0;
+        acc.dir = 0;
+        acc.entryIdx = -1;
+        acc.avgPrice = 0;
+        acc.entryFee = 0;
+      } else {
+        acc.entryFee -= feeShare;
+        acc.shares = dir * (held - qty);
+      }
+      return fill;
+    };
 
-    for (let i = 0; i < n; i++) {
+    acc.equity = (price) => acc.cash + acc.shares * price;
+
+    /** 미청산 포지션의 평가손익 (진입 수수료 포함, 청산 수수료·슬리피지 제외). */
+    acc.unrealized = (price) => {
+      if (acc.dir === 0) return 0;
+      const qty = Math.abs(acc.shares);
+      return (acc.dir > 0 ? price - acc.avgPrice : acc.avgPrice - price) * qty - acc.entryFee;
+    };
+
+    /** 끝까지 보유 중인 포지션을 i 봉 종가로 평가한 '보유 중' 거래 기록 (없으면 null). */
+    acc.openTrade = (i, price) => {
+      if (acc.dir === 0) return null;
+      const qty = Math.abs(acc.shares);
+      const pnl = acc.unrealized(price);
+      return {
+        direction: acc.dir > 0 ? '롱' : '숏',
+        entryT: t[acc.entryIdx],
+        entryPrice: acc.avgPrice,
+        exitT: t[i],
+        exitPrice: price,
+        shares: qty,
+        pnl,
+        returnPct: pnl / (acc.avgPrice * qty),
+        barsHeld: i - acc.entryIdx,
+        exitReason: '보유 중',
+        isOpen: true,
+        fees: acc.entryFee,
+      };
+    };
+    return acc;
+  };
+
+  /*
+   * 규칙 전략 백테스트
+   * - t 봉 종가의 신호는 t+1 봉 시가에 체결한다.
+   * - 손절/익절은 봉 안의 고가·저가로 판정하고, 갭이 생기면 시가에 체결한다.
+   *   같은 봉에서 둘 다 닿으면 손절로 본다.
+   * - 손절/익절 후에는 신호가 한 번 바뀌기 전까지 같은 방향으로 재진입하지 않는다.
+   * opts.startIndex: 지표·신호는 처음부터 계산하되 매매와 성과 측정은 이 봉부터 한다
+   *   (리플레이 비교용). 결과 배열은 startIndex 부터 잘라서 돌려준다.
+   */
+  BT.runBacktest = function (d, strategy, params, cfgIn, opts) {
+    const cfg = Object.assign(BT.defaultConfig(), cfgIn || {});
+    const s0 = (opts && opts.startIndex) || 0;
+    const n = d.close.length;
+    if (n - s0 < 2) throw new Error('백테스트하려면 최소 2개 봉이 필요합니다.');
+    if (!(cfg.positionSize > 0 && cfg.positionSize <= 1)) throw new Error('투입 비율은 0 초과 1 이하여야 합니다.');
+    const sl = cfg.stopLoss > 0 ? cfg.stopLoss : null;
+    const tp = cfg.takeProfit > 0 ? cfg.takeProfit : null;
+
+    let signals = strategy.signals(d, params, cfg.allowShort).map((v) => (isNum(v) ? Math.sign(v) : 0));
+    if (!cfg.allowShort) signals = signals.map((v) => Math.max(v, 0));
+    const target = signals.map((_, i) => (i <= s0 ? 0 : signals[i - 1]));
+
+    const { t, open: o, high: h, low: l, close: c } = d;
+    const acc = BT.createAccount(cfg, t);
+    let blocked = 0;
+    const equity = [];
+    const position = [];
+
+    for (let i = s0; i < n; i++) {
       let desired = target[i];
       if (blocked && desired !== blocked) blocked = 0;
       if (blocked) desired = 0;
-      if (desired !== dir) {
-        if (dir !== 0) closePos(i, o[i], '신호');
-        if (desired !== 0) openPos(i, desired, o[i]);
+      if (desired !== acc.dir) {
+        if (acc.dir !== 0) acc.close(i, o[i], 1, '신호');
+        if (desired !== 0) acc.open(i, desired, o[i], cfg.positionSize);
       }
 
-      if (dir !== 0 && (sl || tp)) {
+      if (acc.dir !== 0 && (sl || tp)) {
+        const ep = acc.avgPrice;
         let px = null;
         let reason = null;
-        if (dir > 0) {
-          if (sl && l[i] <= entryPrice * (1 - sl)) [px, reason] = [Math.min(o[i], entryPrice * (1 - sl)), '손절'];
-          else if (tp && h[i] >= entryPrice * (1 + tp)) [px, reason] = [Math.max(o[i], entryPrice * (1 + tp)), '익절'];
+        if (acc.dir > 0) {
+          if (sl && l[i] <= ep * (1 - sl)) [px, reason] = [Math.min(o[i], ep * (1 - sl)), '손절'];
+          else if (tp && h[i] >= ep * (1 + tp)) [px, reason] = [Math.max(o[i], ep * (1 + tp)), '익절'];
         } else {
-          if (sl && h[i] >= entryPrice * (1 + sl)) [px, reason] = [Math.max(o[i], entryPrice * (1 + sl)), '손절'];
-          else if (tp && l[i] <= entryPrice * (1 - tp)) [px, reason] = [Math.min(o[i], entryPrice * (1 - tp)), '익절'];
+          if (sl && h[i] >= ep * (1 + sl)) [px, reason] = [Math.max(o[i], ep * (1 + sl)), '손절'];
+          else if (tp && l[i] <= ep * (1 - tp)) [px, reason] = [Math.min(o[i], ep * (1 - tp)), '익절'];
         }
         if (px !== null) {
-          blocked = dir;
-          closePos(i, px, reason);
+          blocked = acc.dir;
+          acc.close(i, px, 1, reason);
         }
       }
 
-      equity[i] = cash + shares * c[i];
-      position[i] = dir;
+      equity.push(acc.equity(c[i]));
+      position.push(acc.dir);
     }
 
-    if (dir !== 0) {
-      const qty = Math.abs(shares);
-      const last = c[n - 1];
-      const gross = dir > 0 ? (last - entryPrice) * qty : (entryPrice - last) * qty;
-      const pnl = gross - entryFee;
-      trades.push({
-        direction: dir > 0 ? '롱' : '숏',
-        entryT: t[entryIdx],
-        entryPrice,
-        exitT: t[n - 1],
-        exitPrice: last,
-        shares: qty,
-        pnl,
-        returnPct: pnl / (entryPrice * qty),
-        barsHeld: n - 1 - entryIdx,
-        exitReason: '보유 중',
-        isOpen: true,
-      });
-    }
+    const trades = acc.trades;
+    const open = acc.openTrade(n - 1, c[n - 1]);
+    if (open) trades.push(open);
 
-    const benchmark = c.map((v) => (cfg.initialCapital * v) / c[0]);
-    const ppy = BT.periodsPerYear(t);
+    let data = d;
+    let fills = acc.fills;
+    if (s0 > 0) {
+      data = {};
+      for (const k of Object.keys(d)) data[k] = d[k].slice(s0);
+      signals = signals.slice(s0);
+      fills = fills.map((f) => Object.assign({}, f, { i: f.i - s0 }));
+    }
+    const tw = data.t;
+    const benchmark = data.close.map((v) => (cfg.initialCapital * v) / data.close[0]);
+    const ppy = BT.periodsPerYear(tw);
     return {
       config: cfg,
-      data: d,
+      data,
       signals,
       equity,
       position,
       trades,
       fills,
       benchmark,
-      metrics: BT.computeMetrics(t, equity, trades, position, ppy, cfg.riskFreeRate),
-      benchmarkMetrics: BT.computeMetrics(t, benchmark, null, benchmark.map(() => 1), ppy, cfg.riskFreeRate),
+      metrics: BT.computeMetrics(tw, equity, trades, position, ppy, cfg.riskFreeRate),
+      benchmarkMetrics: BT.computeMetrics(tw, benchmark, null, benchmark.map(() => 1), ppy, cfg.riskFreeRate),
     };
   };
 
@@ -495,7 +556,15 @@
 
   const mean = (a) => a.reduce((s, v) => s + v, 0) / a.length;
 
-  BT.computeMetrics = function (t, eq, trades, position, ppy = 252, rf = 0) {
+  /*
+   * startValue: 첫 봉 이전의 자산 (생략하면 eq[0]). 리플레이처럼 첫 봉에서 이미 매매해
+   * 비용이 빠진 경우 초기 자본을 넘겨 수익률·낙폭이 그 비용을 포함하게 한다.
+   */
+  BT.computeMetrics = function (t, eq, trades, position, ppy = 252, rf = 0, startValue) {
+    if (startValue !== undefined) {
+      eq = [startValue, ...eq];
+      t = [t[0], ...t];
+    }
     const start = eq[0];
     const end = eq[eq.length - 1];
     const totalReturn = end / start - 1;

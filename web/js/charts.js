@@ -49,6 +49,14 @@
     return v.toFixed(2);
   }
 
+  /** 눈금 간격보다 정밀하게 표시한다 (간격이 좁으면 10k, 10k 처럼 겹치지 않게). */
+  function tickLabel(v, step) {
+    if (!step) return compact(v);
+    if (step >= 1000 && step % 1000 === 0) return compact(v);
+    if (step >= 1) return Math.round(v).toLocaleString('en-US');
+    return v.toFixed(Math.min(6, -Math.floor(Math.log10(step))));
+  }
+
   const MONTHS = ['1월', '2월', '3월', '4월', '5월', '6월', '7월', '8월', '9월', '10월', '11월', '12월'];
 
   class TimeChart {
@@ -91,7 +99,7 @@
     renderLegend() {
       const items = [];
       for (const p of this.spec.panels) {
-        for (const s of p.series) if (!s.noLegend) items.push({ name: s.name, color: s.color, kind: 'line', dash: s.dash });
+        for (const s of p.series) if (!s.noLegend) items.push({ name: s.name, color: s.color, kind: s.kind === 'candle' ? 'candle' : 'line', dash: s.dash });
         const seen = new Set();
         for (const m of p.markers || []) {
           if (seen.has(m.dir)) continue;
@@ -143,9 +151,13 @@
     scaleFor(p, box) {
       let lo = Infinity;
       let hi = -Infinity;
-      for (const s of p.series) for (const v of s.values) if (Number.isFinite(v) && (!p.log || v > 0)) {
-        if (v < lo) lo = v;
-        if (v > hi) hi = v;
+      for (const s of p.series) {
+        for (const arr of s.kind === 'candle' ? [s.high, s.low] : [s.values]) {
+          for (const v of arr) if (Number.isFinite(v) && (!p.log || v > 0)) {
+            if (v < lo) lo = v;
+            if (v > hi) hi = v;
+          }
+        }
       }
       for (const v of p.hlines || []) {
         lo = Math.min(lo, v);
@@ -186,6 +198,15 @@
       const years = (t[n - 1] - t[0]) / 3.156e10;
       const maxTicks = Math.max(2, Math.floor(box.w / 70));
       const out = [];
+      if (years < 0.3) {
+        // 몇 달 이내: 일정한 캔들 간격으로 월/일 표시
+        const every = Math.max(1, Math.ceil(n / maxTicks));
+        for (let i = 0; i < n; i += every) {
+          const d = new Date(t[i]);
+          out.push({ i, text: `${d.getUTCMonth() + 1}/${d.getUTCDate()}` });
+        }
+        return out;
+      }
       let prevKey = null;
       const stepYears = Math.max(1, Math.ceil(years / maxTicks));
       const stepMonths = [1, 2, 3, 6].find((s) => (years * 12) / s <= maxTicks) || 12;
@@ -236,6 +257,8 @@
         // 격자와 y축 눈금
         ctx.textAlign = 'right';
         ctx.textBaseline = 'middle';
+        const step = sc.ticks.length > 1 ? Math.abs(sc.ticks[1] - sc.ticks[0]) : 0;
+        const tickFmt = p.tickFmt || ((v) => tickLabel(v, step));
         for (const v of sc.ticks) {
           const y = Math.round(sc.y(v)) + 0.5;
           if (y < box.y - 1 || y > box.y + box.h + 1) continue;
@@ -246,7 +269,7 @@
           ctx.lineTo(box.x + box.w, y);
           ctx.stroke();
           ctx.fillStyle = ink2;
-          ctx.fillText((p.tickFmt || compact)(v), box.x - 8, y);
+          ctx.fillText(tickFmt(v), box.x - 8, y);
         }
         ctx.strokeStyle = axis;
         ctx.beginPath();
@@ -280,6 +303,10 @@
         for (const s of p.series) {
           const color = cssVar(el, s.color);
           const vals = s.values;
+          if (s.kind === 'candle') {
+            this.drawCandles(ctx, s, sc, box, color, surface);
+            continue;
+          }
           if (s.fill) {
             const y0 = sc.y(0);
             ctx.fillStyle = color;
@@ -369,6 +396,44 @@
       this.drawOverlay();
     }
 
+    /** 캔들: 양봉은 속이 빈 몸통, 음봉은 채운 몸통 (매수·매도 마커 색과 겹치지 않게 무채색). */
+    drawCandles(ctx, s, sc, box, color, surface) {
+      const n = this.n();
+      const bw = Math.max(1, Math.min(14, (box.w / Math.max(n, 1)) * 0.68));
+      ctx.lineWidth = 1;
+      for (let i = 0; i < n; i++) {
+        const o = s.open[i];
+        const c = s.close[i];
+        if (!Number.isFinite(o) || !Number.isFinite(c)) continue;
+        const x = Math.round(this.xOf(i, box)) + 0.5;
+        const yh = sc.y(s.high[i]);
+        const yl = sc.y(s.low[i]);
+        const yo = sc.y(o);
+        const yc = sc.y(c);
+        ctx.strokeStyle = color;
+        ctx.beginPath();
+        ctx.moveTo(x, yh);
+        ctx.lineTo(x, yl);
+        ctx.stroke();
+        const top = Math.min(yo, yc);
+        const hgt = Math.max(1, Math.abs(yc - yo));
+        ctx.fillStyle = c >= o ? surface : color;
+        ctx.fillRect(x - bw / 2, top, bw, hgt);
+        ctx.strokeRect(x - bw / 2, top, bw, hgt);
+      }
+    }
+
+    /** 그린 내용을 모두 지운다 (화면에 남은 데이터가 없도록). */
+    clear() {
+      this.spec = null;
+      this.boxes = null;
+      this.hoverIdx = null;
+      for (const cv of [this.base, this.overlay]) cv.getContext('2d').clearRect(0, 0, cv.width, cv.height);
+      this.legend.replaceChildren();
+      this.tip.hidden = true;
+      this.tip.replaceChildren();
+    }
+
     onMove(e) {
       if (!this.spec || !this.boxes) return;
       const rect = this.stage.getBoundingClientRect();
@@ -394,6 +459,13 @@
         for (const s of p.series) {
           const v = s.values[i];
           if (!Number.isFinite(v) || s.noTip) continue;
+          if (s.kind === 'candle') {
+            const f = p.fmt || compact;
+            for (const [k, arr] of [['시가', s.open], ['고가', s.high], ['저가', s.low], ['종가', s.close]]) {
+              rows.push(`<div class="tip-row"><span>${k}</span><b>${f(arr[i])}</b></div>`);
+            }
+            continue;
+          }
           rows.push(`<div class="tip-row"><i class="swatch swatch-line" style="--c:${s.color.startsWith('--') ? `var(${s.color})` : s.color}"></i><span>${s.name}</span><b>${(p.fmt || compact)(v)}</b></div>`);
         }
         for (const m of p.markers || []) {

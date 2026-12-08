@@ -83,6 +83,7 @@
         <button type="button" role="tab" data-tab="result" aria-selected="true">결과</button>
         <button type="button" role="tab" data-tab="opt" aria-selected="false">파라미터 최적화</button>
         <button type="button" role="tab" data-tab="data" aria-selected="false">데이터</button>
+        <button type="button" role="tab" data-tab="replay" aria-selected="false">리플레이</button>
       </nav>
     </header>
 
@@ -162,6 +163,115 @@
       </div>
     </section>
 
+    <section id="tab-replay" class="tab" hidden>
+      <!-- 시작 전 -->
+      <div id="rp-setup">
+        <div class="card">
+          <div class="card-head"><h3>리플레이 가상매매</h3></div>
+          <p class="muted">불러온 데이터에서 시작 지점을 고르면 그 뒤의 캔들은 가려집니다. 한 캔들씩 넘기며 직접 사고팔고, 끝나면 같은 구간의 규칙 전략·단순 보유와 비교합니다. 전략과 수수료·슬리피지는 왼쪽 설정을 그대로 씁니다.</p>
+          <div class="rp-setup-grid">
+            <div>
+              <div class="seg" role="radiogroup" aria-label="시작 지점">
+                <label><input type="radio" name="rp-start" value="random" checked><span>무작위 시작</span></label>
+                <label><input type="radio" name="rp-start" value="date"><span>날짜 선택</span></label>
+              </div>
+              <label class="field" id="rp-date-field" hidden>시작일<input type="date" id="rp-date"></label>
+              <p class="hint" id="rp-range-hint"></p>
+            </div>
+            <div>
+              <label class="check"><input type="checkbox" id="rp-hide" checked> 종목명/날짜 숨기기</label>
+              <p class="hint" id="rp-context"></p>
+            </div>
+          </div>
+          <button type="button" class="btn primary" id="rp-start">세션 시작</button>
+          <p class="rp-msg" id="rp-setup-msg" role="alert"></p>
+        </div>
+        <div class="card">
+          <div class="card-head">
+            <h3>지난 세션</h3>
+            <button type="button" class="btn" id="rp-clear">기록 모두 지우기</button>
+          </div>
+          <div class="kpis rp-stats" id="rp-stats"></div>
+          <div class="table-wrap"><table class="data" id="rp-history"></table></div>
+        </div>
+      </div>
+
+      <!-- 진행 중 -->
+      <div id="rp-play" hidden>
+        <div class="kpis" id="rp-status"></div>
+        <div class="card">
+          <div class="card-head">
+            <h3 id="rp-chart-title"></h3>
+            <label class="field inline">표시 캔들
+              <select id="rp-window"><option value="60">60개</option><option value="120" selected>120개</option><option value="250">250개</option></select>
+            </label>
+          </div>
+          <div id="rp-chart"></div>
+          <div class="rp-controls">
+            <button type="button" class="btn primary" id="rp-next">다음 캔들 <kbd>N</kbd><kbd>→</kbd></button>
+            <span class="rp-sep"></span>
+            <button type="button" class="btn rp-buy" id="rp-buy">매수 <kbd>B</kbd></button>
+            <button type="button" class="btn rp-sell" id="rp-sell">매도 <kbd>S</kbd></button>
+            <div class="seg small" role="radiogroup" aria-label="매매 비율">
+              <label><input type="radio" name="rp-ratio" value="0.25"><span>25%</span></label>
+              <label><input type="radio" name="rp-ratio" value="0.5"><span>50%</span></label>
+              <label><input type="radio" name="rp-ratio" value="1" checked><span>100%</span></label>
+            </div>
+            <span class="rp-sep"></span>
+            <button type="button" class="btn" id="rp-play-btn">▶ 자동 재생 <kbd>Space</kbd></button>
+            <label class="field inline">속도
+              <select id="rp-speed"><option value="1500">느리게</option><option value="700" selected>보통</option><option value="300">빠르게</option><option value="100">매우 빠르게</option></select>
+            </label>
+            <span class="rp-grow"></span>
+            <button type="button" class="btn" id="rp-finish">세션 종료</button>
+          </div>
+          <p class="hint">매수는 현금의, 매도는 보유 수량의 선택한 비율만큼 지금 보이는 마지막 캔들 종가에 체결합니다.</p>
+          <div class="rp-memo" id="rp-memo" hidden>
+            <label for="rp-memo-input">매매 이유</label>
+            <input type="text" id="rp-memo-input" maxlength="200" placeholder="한 줄 메모 (Enter 저장 · Esc 건너뛰기)">
+            <button type="button" class="btn" id="rp-memo-save">저장</button>
+            <button type="button" class="btn" id="rp-memo-skip">건너뛰기</button>
+          </div>
+          <p class="rp-msg" id="rp-msg" role="alert"></p>
+        </div>
+        <div class="card">
+          <div class="card-head"><h3>매매 기록</h3></div>
+          <div class="table-wrap tall"><table class="data" id="rp-log"></table></div>
+        </div>
+      </div>
+
+      <!-- 결과 -->
+      <div id="rp-result" hidden>
+        <div class="card best">
+          <div id="rp-result-head"></div>
+          <div class="rp-actions">
+            <button type="button" class="btn" id="rp-dl">매매 기록 CSV</button>
+            <button type="button" class="btn primary" id="rp-new">새 세션</button>
+          </div>
+        </div>
+        <div class="kpis rp-kpis3" id="rp-result-kpis"></div>
+        <div class="card">
+          <div class="card-head"><h3>자산 곡선 비교</h3></div>
+          <div id="rp-equity"></div>
+          <p class="hint">체결 시점이 다릅니다: 내 매매는 보고 있던 캔들 종가, 규칙 전략은 신호 다음 캔들 시가에 체결됩니다. 수수료·슬리피지는 같은 설정을 씁니다. 단순 보유는 시작 캔들 종가에 사서 비용 없이 보유한 경우입니다.</p>
+        </div>
+        <div class="grid2">
+          <div class="card">
+            <div class="card-head"><h3>가격과 내 매매</h3></div>
+            <div id="rp-result-price"></div>
+          </div>
+          <div class="card">
+            <div class="card-head"><h3>성과 비교</h3></div>
+            <table class="data compare" id="rp-compare"></table>
+          </div>
+        </div>
+        <div class="card">
+          <div class="card-head"><h3>매매 기록</h3></div>
+          <div class="table-wrap tall"><table class="data" id="rp-result-log"></table></div>
+        </div>
+      </div>
+    </section>
+
     <footer class="foot muted">
       신호는 다음 봉 시가에 체결됩니다. 과거 성과가 미래 수익을 보장하지 않습니다.
     </footer>
@@ -169,6 +279,8 @@
 </div>
 <script src="js/backtest.js"></script>
 <script src="js/charts.js"></script>
+<script src="js/replay.js"></script>
 <script src="js/app.js"></script>
+<script src="js/replay-ui.js"></script>
 </body>
 </html>

@@ -59,7 +59,10 @@
     $('opt-go').addEventListener('click', runOptimization);
     $('opt-apply').addEventListener('click', applyBest);
     $('opt-metric').addEventListener('change', () => state.opt && renderOptResult());
-    matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => state.result && render(state.result));
+    matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => {
+      if (state.result) render(state.result);
+      if (BT.replayUI) BT.replayUI.redraw();
+    });
     renderOptParams();
 
     // GitHub Actions 가 받아 둔 종목 목록
@@ -220,7 +223,7 @@
   }
 
   function run() {
-    if (!state.full) return;
+    if (!state.full || state.locked) return;
     hideError();
     try {
       const strategy = currentStrategy();
@@ -630,9 +633,59 @@
   // ------------------------------------------------------------ 기타
   function showTab(name) {
     document.querySelectorAll('.tabs button').forEach((b) => b.setAttribute('aria-selected', String(b.dataset.tab === name)));
-    for (const t of ['result', 'opt', 'data']) $('tab-' + t).hidden = t !== name;
+    for (const t of ['result', 'opt', 'data', 'replay']) $('tab-' + t).hidden = t !== name;
     if (name === 'result') Object.values(state.charts).forEach((c) => c.draw());
+    if (BT.replayUI) BT.replayUI.onTab(name);
   }
+
+  // ------------------------------------------------------------ 리플레이 모드 연결
+  /*
+   * 리플레이 중에는 미래 캔들이 다른 화면으로 새지 않도록
+   * 결과·최적화·데이터 탭 내용을 지우고, 사이드바와 다른 탭을 잠근다.
+   */
+  function lockForReplay(hideInfo) {
+    state.locked = true;
+    clearTimeout(timer);
+    const sidebar = document.querySelector('.sidebar');
+    sidebar.inert = true;
+    sidebar.classList.add('locked');
+    sidebar.classList.toggle('masked', !!hideInfo);
+    document.querySelectorAll('.tabs button').forEach((b) => (b.disabled = b.dataset.tab !== 'replay'));
+    $('title').textContent = '리플레이 가상매매';
+    $('subtitle').textContent = hideInfo ? '종목명과 날짜는 세션이 끝나면 공개됩니다.' : '';
+    for (const id of ['kpis', 'compare', 'monthly', 'trades', 'trade-count', 'data-table', 'data-summary', 'opt-table', 'opt-best', 'opt-chart']) $(id).replaceChildren();
+    Object.values(state.charts).forEach((c) => c.clear());
+    state.opt = null;
+    $('opt-result').hidden = true;
+    state.result = null;
+    hideError();
+  }
+
+  function unlockAfterReplay() {
+    state.locked = false;
+    const sidebar = document.querySelector('.sidebar');
+    sidebar.inert = false;
+    sidebar.classList.remove('locked', 'masked');
+    document.querySelectorAll('.tabs button').forEach((b) => (b.disabled = false));
+    state.charts = Object.fromEntries(Object.entries(state.charts).filter(([k]) => k !== 'opt'));
+    renderOptParams();
+    run();
+  }
+
+  BT.app = {
+    /** 리플레이를 시작할 때 쓰는 현재 입력값 (데이터는 불러온 전체). */
+    context() {
+      if (!state.full) throw new Error('먼저 데이터를 불러오세요.');
+      const strategy = currentStrategy();
+      return { data: state.full, label: state.label, strategy, params: BT.resolveParams(strategy, readParams()), config: readConfig() };
+    },
+    lock: lockForReplay,
+    unlock: unlockAfterReplay,
+    showTab,
+    isLocked: () => !!state.locked,
+    COMPARE_KEYS,
+    util: { download, fmtMoney, fmtPrice, fmtNum, esc },
+  };
 
   function showError(msg) {
     $('error').textContent = msg;

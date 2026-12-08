@@ -103,7 +103,7 @@ h1, h2, h3 { margin: 0; font-weight: 650; }
 .group:first-of-type { border-top: 0; padding-top: 0; }
 .group h2 { font-size: 13px; color: var(--text-secondary); margin-bottom: 10px; letter-spacing: 0.02em; }
 .field { display: flex; flex-direction: column; gap: 4px; font-size: 12.5px; color: var(--text-secondary); margin-bottom: 10px; min-width: 0; }
-.field.inline { flex-direction: row; align-items: center; gap: 8px; margin: 0; }
+.field.inline { flex-direction: row; align-items: center; gap: 8px; margin: 0; white-space: nowrap; }
 input[type="number"], input[type="date"], select, input[type="file"] {
   font: inherit;
   font-size: 14px;
@@ -227,6 +227,7 @@ table.heat td.best { outline: 2px solid var(--text-primary); outline-offset: -2p
 .swatch-line.dashed { border-top-style: dashed; }
 .swatch-up, .swatch-down { width: 0; height: 0; border-left: 5px solid transparent; border-right: 5px solid transparent; }
 .swatch-up { border-bottom: 8px solid var(--c); }
+.swatch-candle { width: 7px; height: 11px; border: 1px solid var(--c); background: linear-gradient(var(--c), var(--c)) center / 1px 100% no-repeat; position: relative; }
 .swatch-down { border-top: 8px solid var(--c); }
 .chart-tip {
   position: absolute;
@@ -258,3 +259,40 @@ progress { width: 100%; margin-top: 12px; accent-color: var(--accent); }
 .card.best b { font-weight: 650; }
 
 .foot { font-size: 12px; margin-top: 8px; }
+
+/* ---------- 리플레이 */
+.sidebar.locked { opacity: 0.55; }
+.sidebar.masked .group:first-of-type { display: none; }
+.tabs button:disabled { opacity: 0.4; cursor: not-allowed; }
+.rp-setup-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 8px 24px; margin: 12px 0 8px; }
+.rp-controls { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 12px; }
+.rp-controls .field.inline { font-size: 12.5px; }
+.rp-controls select { width: auto; padding: 5px 8px; }
+.rp-sep { width: 1px; height: 22px; background: var(--border); margin: 0 4px; }
+.rp-grow { flex: 1; }
+.seg.small { margin: 0; }
+.seg.small span { padding: 4px 10px; font-size: 12.5px; }
+.btn.rp-buy { border-color: color-mix(in srgb, var(--buy) 55%, transparent); color: var(--good-text); font-weight: 600; }
+.btn.rp-sell { border-color: color-mix(in srgb, var(--sell) 55%, transparent); color: var(--bad-text); font-weight: 600; }
+kbd {
+  font: 11px ui-monospace, SFMono-Regular, Menlo, monospace;
+  border: 1px solid var(--border);
+  border-bottom-width: 2px;
+  border-radius: 4px;
+  padding: 0 4px;
+  margin-left: 4px;
+  opacity: 0.75;
+}
+.btn.primary kbd { border-color: rgba(255, 255, 255, 0.45); }
+.rp-memo { display: flex; align-items: center; gap: 8px; margin-top: 10px; padding: 10px 12px; background: var(--surface-2); border-radius: 8px; flex-wrap: wrap; }
+.rp-memo label { font-size: 13px; font-weight: 600; }
+.rp-memo input { flex: 1; min-width: 200px; font: inherit; color: var(--text-primary); background: var(--surface-1); border: 1px solid var(--border); border-radius: 8px; padding: 7px 9px; }
+.rp-msg { min-height: 1.2em; margin: 8px 0 0; font-size: 13px; color: var(--bad-text); }
+.rp-msg.info { color: var(--text-secondary); }
+.rp-actions { display: flex; gap: 8px; }
+.rp-kpis3 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.kpi .swatch-line { margin-right: 6px; vertical-align: middle; }
+table.data td.memo { text-align: left; white-space: normal; min-width: 180px; color: var(--text-primary); }
+table.data td.link { text-align: right; }
+table.data button.link { font: inherit; background: none; border: 0; color: var(--accent); cursor: pointer; padding: 0 4px; }
+.rp-controls + .hint { margin: 10px 0 0; }
