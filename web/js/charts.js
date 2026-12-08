@@ -96,6 +96,8 @@
       this.stage.addEventListener('mousedown', (e) => this.onDrawStart(e));
       this.onDrawMove = this.onDrawMove.bind(this);
       this.onDrawEnd = this.onDrawEnd.bind(this);
+      this.onDrawKey = this.onDrawKey.bind(this);
+      this.blockMenu = (e) => e.preventDefault();
       new ResizeObserver(() => this.draw()).observe(this.stage);
     }
 
@@ -550,16 +552,18 @@
       ctx.restore();
     }
 
-    /** 마우스 위치 → 첫 패널 안의 (봉 위치, 값). 패널 밖이면 null. */
-    pointAt(e, clamp) {
+    /**
+     * 마우스 위치 → 첫 패널 기준 (봉 위치, 값).
+     * inside 면 패널 밖일 때 null. 아니면 패널 밖도 같은 비율로 이어서 계산한다
+     * (끌다가 차트 밖으로 나가도 선의 기울기가 그대로 유지되고, 패널 밖 부분은 잘려 보인다).
+     */
+    pointAt(e, inside) {
       if (!this.boxes || !this.scales) return null;
       const rect = this.stage.getBoundingClientRect();
       const box = this.boxes[0];
-      let x = e.clientX - rect.left;
-      let y = e.clientY - rect.top;
-      if (!clamp && (x < box.x || x > box.x + box.w || y < box.y || y > box.y + box.h)) return null;
-      x = Math.max(box.x, Math.min(box.x + box.w, x));
-      y = Math.max(box.y, Math.min(box.y + box.h, y));
+      const x = e.clientX - rect.left;
+      const y = e.clientY - rect.top;
+      if (inside && (x < box.x || x > box.x + box.w || y < box.y || y > box.y + box.h)) return null;
       const n = this.n();
       const i = n <= 1 ? 0 : ((x - box.x) / box.w) * (n - 1);
       return { x, y, i: i + (this.spec.xOffset || 0), v: this.scales[0].v(y) };
@@ -582,29 +586,55 @@
 
     onDrawStart(e) {
       if (e.button !== 2 || !this.spec || !this.spec.editable || !this.spec.drawings) return;
-      const pt = this.pointAt(e, false);
+      const pt = this.pointAt(e, true);
       if (!pt) return;
       e.preventDefault();
+      if (this.drag) this.stopDrag();
       this.drag = { start: pt, end: pt };
       this.setHover(null);
       window.addEventListener('mousemove', this.onDrawMove);
       window.addEventListener('mouseup', this.onDrawEnd);
+      window.addEventListener('keydown', this.onDrawKey, true);
+      // 차트 밖에서 버튼을 놓아도 (Windows 는 놓을 때) 브라우저 우클릭 메뉴가 뜨지 않게
+      window.addEventListener('contextmenu', this.blockMenu, true);
+    }
+
+    stopDrag() {
+      window.removeEventListener('mousemove', this.onDrawMove);
+      window.removeEventListener('mouseup', this.onDrawEnd);
+      window.removeEventListener('keydown', this.onDrawKey, true);
+      // contextmenu 는 mouseup 바로 뒤에 오므로 한 박자 늦게 푼다
+      setTimeout(() => window.removeEventListener('contextmenu', this.blockMenu, true), 0);
+      this.drag = null;
+      this.drawOverlay();
     }
 
     onDrawMove(e) {
       if (!this.drag) return;
-      this.drag.end = this.pointAt(e, true);
+      // 브라우저 창 밖에서 버튼을 놓으면 mouseup 이 오지 않는다: 버튼이 풀린 것을 보면 거기서 끝낸다
+      if (!(e.buttons & 2)) {
+        this.onDrawEnd(e, true);
+        return;
+      }
+      this.drag.end = this.pointAt(e, false);
       this.drawOverlay();
     }
 
-    onDrawEnd(e) {
-      window.removeEventListener('mousemove', this.onDrawMove);
-      window.removeEventListener('mouseup', this.onDrawEnd);
+    /** Esc: 긋던 선 취소 */
+    onDrawKey(e) {
+      if (e.key !== 'Escape' || !this.drag) return;
+      e.preventDefault();
+      e.stopPropagation();
+      this.stopDrag();
+    }
+
+    onDrawEnd(e, released) {
+      if (!released && e.button !== 2) return; // 끄는 중 다른 버튼은 무시
       const drag = this.drag;
-      this.drag = null;
-      if (!drag || !this.spec) return;
+      this.stopDrag();
+      if (!drag || !this.spec || !this.boxes) return;
       const { start } = drag;
-      const end = this.pointAt(e, true) || drag.end;
+      const end = released ? drag.end : this.pointAt(e, false) || drag.end;
       const list = this.spec.drawings;
       if (Math.hypot(end.x - start.x, end.y - start.y) < 5) {
         const hit = this.hitLine(start);
