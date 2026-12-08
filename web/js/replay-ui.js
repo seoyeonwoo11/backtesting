@@ -12,7 +12,6 @@
 
   const ui = {
     session: null,
-    pending: null, // 메모를 기다리는 체결
     timer: null,
     tab: 'result',
     viewing: null, // 결과 화면에 띄운 세션
@@ -160,11 +159,9 @@
       }
       ui.session = new BT.ReplaySession({ ...ctx, startIndex: start, hide: $('rp-hide').checked });
       ui.drawings = [];
-      ui.pending = null;
       BT.app.lock(ui.session.hide);
       // 시작 화면의 기간 안내·지난 세션 목록도 지운다 (돌아올 때 다시 그림)
       for (const id of ['rp-range-hint', 'rp-context', 'rp-stats', 'rp-history']) $(id).replaceChildren();
-      $('rp-memo').hidden = true;
       $('rp-msg').textContent = '';
       showPanel('play');
       renderPlay();
@@ -277,13 +274,14 @@
       table.innerHTML = '<tbody><tr><td class="muted">아직 매매가 없습니다.</td></tr></tbody>';
       return;
     }
-    const head = ['#', '시각', '방향', '가격', '수량', '수수료', '손익', '메모'];
+    const hasMemo = fills.some((f) => f.memo); // 예전에 메모를 남긴 세션만
+    const head = ['#', '시각', '방향', '가격', '수량', '수수료', '손익', ...(hasMemo ? ['메모'] : [])];
     const body = fills.map((f, k) => {
       const pnl = f.pnl === null || f.pnl === undefined ? '-' : `${f.pnl < 0 ? '−' : '+'}$${u.fmtNum(Math.abs(f.pnl), 2)}`;
       const cls = f.pnl > 0 ? 'pos' : f.pnl < 0 ? 'neg' : '';
       return `<tr><td>${k + 1}</td><td>${u.esc(when(f.i, f))}</td><td class="${f.side === 'buy' ? 'pos' : 'neg'}">${f.side === 'buy' ? '매수' : '매도'}</td>
         <td>${u.fmtPrice(f.price)}</td><td>${u.fmtNum(f.shares, f.shares % 1 ? 2 : 0)}</td><td>$${u.fmtNum(f.fee, 2)}</td>
-        <td class="${cls}">${pnl}</td><td class="memo">${u.esc(f.memo || '')}</td></tr>`;
+        <td class="${cls}">${pnl}</td>${hasMemo ? `<td class="memo">${u.esc(f.memo || '')}</td>` : ''}</tr>`;
     });
     table.innerHTML = `<thead><tr>${head.map((h) => `<th>${h}</th>`).join('')}</tr></thead><tbody>${body.join('')}</tbody>`;
   }
@@ -312,20 +310,9 @@
   }
 
   // ------------------------------------------------------------ 조작
-  function savePendingMemo() {
-    if (ui.pending) {
-      const text = $('rp-memo-input').value.trim();
-      if (text) ui.session.setMemo(ui.pending, text);
-    }
-    ui.pending = null;
-    $('rp-memo').hidden = true;
-    $('rp-memo-input').value = '';
-  }
-
   function next() {
     const s = ui.session;
     if (!s) return;
-    savePendingMemo();
     setMsg('');
     s.next();
     renderPlay();
@@ -334,7 +321,6 @@
   function trade(side) {
     const s = ui.session;
     if (!s) return;
-    savePendingMemo();
     stopAuto();
     try {
       const mode = ratioMode();
@@ -346,10 +332,7 @@
             ? side === 'buy' ? s.buyShares(amount) : s.sellShares(amount)
             : side === 'buy' ? s.buy(Number(mode)) : s.sell(Number(mode));
       setMsg('');
-      ui.pending = fill;
-      $('rp-memo').hidden = false;
       renderPlay();
-      $('rp-memo-input').focus();
     } catch (err) {
       setMsg(err.message || String(err));
     }
@@ -357,7 +340,6 @@
 
   function startAuto() {
     if (!ui.session || !ui.session.canAdvance()) return;
-    savePendingMemo();
     ui.timer = setInterval(() => {
       if (!ui.session || !ui.session.canAdvance()) return stopAuto();
       next();
@@ -377,7 +359,6 @@
     const s = ui.session;
     if (!s) return;
     stopAuto();
-    savePendingMemo();
     const result = s.finish();
     result.drawings = ui.drawings.map((d) => ({ ...d }));
     const saved = BT.replayStore.save(result);
@@ -389,21 +370,6 @@
 
   function onKey(e) {
     if (!ui.session || ui.tab !== 'replay' || e.isComposing || e.ctrlKey || e.metaKey || e.altKey) return;
-    if (e.target === $('rp-memo-input')) {
-      if (e.key === 'Enter') {
-        e.preventDefault();
-        savePendingMemo();
-        renderPlay();
-        $('rp-next').focus();
-      } else if (e.key === 'Escape') {
-        e.preventDefault();
-        ui.pending = null;
-        $('rp-memo').hidden = true;
-        $('rp-memo-input').value = '';
-        $('rp-next').focus();
-      }
-      return;
-    }
     if (e.target === $('rp-amount')) {
       if (e.key === 'Escape') return e.target.blur();
       if (!['KeyB', 'KeyS', 'KeyN'].includes(e.code)) return;
@@ -530,9 +496,10 @@
   function downloadLog() {
     const r = ui.viewing;
     if (!r) return;
+    const memo = r.fills.some((f) => f.memo);
     U().download(`replay_${r.label}_${BT.fmtDate(r.t[0])}.csv`, [
-      ['date', 'side', 'price', 'shares', 'fee', 'pnl', 'memo'],
-      ...r.fills.map((f) => [BT.fmtDate(f.t), f.side, f.price.toFixed(4), f.shares, f.fee.toFixed(4), f.pnl === null ? '' : f.pnl.toFixed(2), f.memo || '']),
+      ['date', 'side', 'price', 'shares', 'fee', 'pnl', ...(memo ? ['memo'] : [])],
+      ...r.fills.map((f) => [BT.fmtDate(f.t), f.side, f.price.toFixed(4), f.shares, f.fee.toFixed(4), f.pnl === null ? '' : f.pnl.toFixed(2), ...(memo ? [f.memo || ''] : [])]),
     ]);
   }
 
@@ -627,15 +594,6 @@
     $('rp-window').addEventListener('change', renderPlayChart);
     $('rp-tf').addEventListener('change', renderPlayChart);
     $('rp-finish').addEventListener('click', finish);
-    $('rp-memo-save').addEventListener('click', () => {
-      savePendingMemo();
-      renderPlay();
-    });
-    $('rp-memo-skip').addEventListener('click', () => {
-      ui.pending = null;
-      $('rp-memo').hidden = true;
-      $('rp-memo-input').value = '';
-    });
     $('rp-new').addEventListener('click', () => showPanel('setup'));
     $('rp-dl').addEventListener('click', downloadLog);
     $('rp-history').addEventListener('click', onHistoryClick);

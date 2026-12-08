@@ -372,9 +372,6 @@ kbd {
   opacity: 0.55;
   display: inline-block;
 }
-.rp-memo { display: flex; align-items: center; gap: 8px; margin-top: 10px; padding: 10px 12px; background: var(--surface-2); border-left: 3px solid var(--ink); border-radius: 0 var(--r-ctl) var(--r-ctl) 0; flex-wrap: wrap; }
-.rp-memo label { font-size: 13px; font-weight: 600; }
-.rp-memo input { flex: 1; min-width: 200px; }
 .rp-msg { min-height: 1.2em; margin: 8px 0 0; font-size: 13px; color: var(--bad-text); }
 .rp-msg.info { color: var(--ink-2); }
 .rp-actions { display: flex; gap: 8px; }
