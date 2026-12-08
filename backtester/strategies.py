@@ -50,6 +50,7 @@ class IndicatorLine:
 
 
 class Strategy:
+    key: ClassVar[str] = "base"  # 명령줄/워크플로에서 쓰는 짧은 이름
     name: ClassVar[str] = "Base"
     description: ClassVar[str] = ""
     params: ClassVar[Dict[str, Param]] = {}
@@ -134,6 +135,7 @@ def _trend(fast: pd.Series, slow: pd.Series, allow_short: bool) -> pd.Series:
 
 
 class BuyAndHold(Strategy):
+    key = "buyhold"
     name = "매수 후 보유 (Buy & Hold)"
     description = "첫 거래일에 사서 끝까지 보유합니다. 다른 전략의 비교 기준으로 씁니다."
     params: ClassVar[Dict[str, Param]] = {}
@@ -143,6 +145,7 @@ class BuyAndHold(Strategy):
 
 
 class SmaCross(Strategy):
+    key = "sma"
     name = "이동평균 교차 (SMA Cross)"
     description = "단기 이동평균이 장기 이동평균 위에 있으면 매수, 아래로 내려가면 매도합니다 (골든/데드 크로스)."
     params = {
@@ -165,6 +168,7 @@ class SmaCross(Strategy):
 
 
 class EmaCross(Strategy):
+    key = "ema"
     name = "지수이동평균 교차 (EMA Cross)"
     description = "SMA 교차와 같지만 최근 가격에 가중치를 더 주는 지수이동평균을 씁니다."
     params = {
@@ -187,6 +191,7 @@ class EmaCross(Strategy):
 
 
 class MacdCross(Strategy):
+    key = "macd"
     name = "MACD 교차"
     description = "MACD 선이 시그널 선 위에 있으면 매수, 아래로 내려가면 매도합니다."
     params = {
@@ -212,6 +217,7 @@ class MacdCross(Strategy):
 
 
 class RsiReversion(Strategy):
+    key = "rsi"
     name = "RSI 역추세"
     description = "RSI 가 과매도 기준 아래로 내려가면 매수하고, 과매수 기준 위로 올라가면 청산합니다. 숏 허용 시 반대로도 진입합니다."
     params = {
@@ -236,6 +242,7 @@ class RsiReversion(Strategy):
 
 
 class BollingerReversion(Strategy):
+    key = "bollinger"
     name = "볼린저 밴드 역추세"
     description = "종가가 하단 밴드 아래로 내려가면 매수하고, 중심선(이동평균)으로 돌아오면 청산합니다."
     params = {
@@ -261,6 +268,7 @@ class BollingerReversion(Strategy):
 
 
 class DonchianBreakout(Strategy):
+    key = "donchian"
     name = "돈치안 채널 돌파 (터틀)"
     description = "종가가 직전 N일 최고가를 넘으면 매수하고, 직전 M일 최저가 아래로 내려가면 청산합니다."
     params = {
@@ -304,3 +312,4 @@ STRATEGY_CLASSES: List[Type[Strategy]] = [
     BuyAndHold,
 ]
 STRATEGIES: Dict[str, Type[Strategy]] = {cls.name: cls for cls in STRATEGY_CLASSES}
+STRATEGIES_BY_KEY: Dict[str, Type[Strategy]] = {cls.key: cls for cls in STRATEGY_CLASSES}

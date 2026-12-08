@@ -11,6 +11,15 @@ streamlit run app.py
 
 브라우저에서 `http://localhost:8501` 이 열립니다.
 
+## 웹에 올려서 쓰기 (Streamlit Community Cloud, 무료)
+
+1. https://share.streamlit.io 에 GitHub 계정으로 로그인합니다.
+2. **Create app** → **Deploy a public app from GitHub**를 고릅니다.
+3. Repository에 `seoyeonwoo11/backtesting`, Branch에 `claude/serene-babbage-4lwqxd`, Main file path에 `app.py`를 넣습니다.
+4. **Deploy**를 누르면 몇 분 뒤 `https://<이름>.streamlit.app` 주소가 생깁니다.
+
+이 브랜치에 push하면 사이트도 자동으로 다시 배포됩니다.
+
 ## 기능
 
 - **데이터**: Yahoo Finance(수정주가, 일/주/월봉), CSV 업로드, 오프라인용 샘플 데이터
@@ -39,6 +48,7 @@ backtester/
   engine.py             백테스트 엔진 (체결, 손절/익절, 거래 기록)
   metrics.py            성과 지표, 월별 수익률
   optimize.py           파라미터 그리드 탐색
+  charts.py             Plotly 차트
 tests/                  pytest 테스트
 ```
 
