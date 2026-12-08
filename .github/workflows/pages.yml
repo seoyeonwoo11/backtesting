@@ -1,0 +1,53 @@
+# 주가 데이터를 받아 웹페이지(web/)와 함께 GitHub Pages 에 배포한다.
+# 처음 한 번: 저장소 Settings → Pages → Source 를 "GitHub Actions" 로 바꿔야 한다.
+name: Deploy web page
+
+on:
+  push:
+    branches: [main, claude/serene-babbage-4lwqxd]
+    paths: ["web/**", "scripts/**", "backtester/**", ".github/workflows/pages.yml"]
+  schedule:
+    - cron: "37 22 * * 1-5"  # 평일 미국 장 마감 후 (UTC 22:37) 데이터 갱신
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+
+      - name: Install
+        run: pip install "pandas>=2.2" numpy yfinance
+
+      - name: Fetch price data
+        run: python scripts/fetch_data.py
+
+      - uses: actions/configure-pages@v5
+
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: web
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v4
