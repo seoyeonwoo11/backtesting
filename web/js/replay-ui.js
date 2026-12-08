@@ -123,45 +123,75 @@
     const d = ctx.data;
     const n = d.t.length;
     const minHist = BT.replayMinHistory(ctx.strategy, ctx.params);
-    const random = $('rp-random').checked;
     const pool = BT.app.tickerSymbols();
-    $('rp-date-field').hidden = random;
+    const canPick = pool.length > 1;
+    $('rp-rand-ticker').disabled = !canPick;
+    const randTicker = canPick && $('rp-rand-ticker').checked;
+    const randDate = $('rp-rand-date').checked;
+    $('rp-date-field').hidden = randDate;
     const ok = n - minHist >= 3;
-    $('rp-start').disabled = !ok && !(random && pool.length > 1);
+    $('rp-start').disabled = !ok && !randTicker;
     $('rp-context').textContent = ctx.config.allowShort ? '리플레이에서는 공매도 없이 매수만 할 수 있습니다.' : '';
-    if (random) {
-      $('rp-range-hint').textContent = pool.length > 1
+    let hint;
+    if (randTicker) {
+      // 종목마다 기간이 달라 날짜 칸을 막지 않는다. 고른 날짜에 데이터가 있는 종목 중에서 뽑는다.
+      $('rp-date').removeAttribute('min');
+      $('rp-date').removeAttribute('max');
+      if (!$('rp-date').value && ok) $('rp-date').value = BT.fmtDate(d.t[minHist]);
+      hint = randDate
         ? `받아 둔 ${pool.length}개 종목 중 하나와 시작일을 무작위로 고릅니다.`
-        : '이 데이터에서 시작일을 무작위로 고릅니다.';
+        : `받아 둔 ${pool.length}개 종목 중 이 날짜에 시작할 수 있는 종목을 무작위로 고릅니다.`;
     } else if (ok) {
       const lo = BT.fmtDate(d.t[minHist]);
       const hi = BT.fmtDate(d.t[n - 2]);
       $('rp-date').min = lo;
       $('rp-date').max = hi;
       if (!$('rp-date').value || $('rp-date').value < lo || $('rp-date').value > hi) $('rp-date').value = lo;
-      $('rp-range-hint').textContent = `${ctx.label}, ${lo} ~ ${hi} 사이에서 시작할 수 있습니다. 종목은 왼쪽에서 고릅니다.`;
+      hint = randDate
+        ? `${ctx.label}, ${lo} ~ ${hi} 사이에서 시작일을 무작위로 고릅니다.`
+        : `${ctx.label}, ${lo} ~ ${hi} 사이에서 시작할 수 있습니다.`;
     } else {
-      $('rp-range-hint').textContent = `데이터가 너무 짧습니다. 지표 계산에 최소 ${minHist}개 캔들이 필요합니다.`;
+      hint = `데이터가 너무 짧습니다. 지표 계산에 최소 ${minHist}개 캔들이 필요합니다.`;
     }
+    $('rp-range-hint').textContent = hint;
     renderHistory();
   }
 
-  /** 무작위 종목: 받아 둔 종목을 섞어서, 리플레이할 만큼 긴 첫 종목. 종목명은 화면에 쓰지 않는다. */
-  async function pickRandomTicker(ctx, minHist) {
+  /**
+   * 시작 캔들 위치. want가 없으면 무작위(가능하면 20캔들 이상 남김), 있으면 그 날짜 이후 첫 캔들.
+   * 시작할 수 없으면 오류 문구를 돌려준다.
+   */
+  function pickStart(d, minHist, want) {
+    const n = d.t.length;
+    if (n - minHist < 3) return { err: `데이터가 너무 짧습니다. 지표 계산에 최소 ${minHist}개 캔들이 필요합니다.` };
+    if (want == null) {
+      const maxStart = Math.max(minHist, n - 21);
+      return { start: minHist + Math.floor(Math.random() * (maxStart - minHist + 1)) };
+    }
+    let start = d.t.findIndex((x) => x >= want);
+    if (start < 0 || start > n - 2) return { err: `${BT.fmtDate(d.t[n - 2])} 이전 날짜를 고르세요.` };
+    if (start < minHist) return { err: `지표 계산에 필요한 과거 캔들이 부족합니다. ${BT.fmtDate(d.t[minHist])} 이후로 고르세요.` };
+    return { start };
+  }
+
+  /** 무작위 종목: 받아 둔 종목을 섞어서, 그 조건으로 시작할 수 있는 첫 종목. 종목명은 화면에 쓰지 않는다. */
+  async function pickRandomTicker(ctx, minHist, want) {
     const pool = BT.app.tickerSymbols();
     for (let k = pool.length - 1; k > 0; k--) {
       const j = Math.floor(Math.random() * (k + 1));
       [pool[k], pool[j]] = [pool[j], pool[k]];
     }
     for (const sym of pool) {
+      let data;
       try {
-        const data = await BT.app.loadSymbol(sym);
-        if (data.t.length - minHist >= 3) return { ...ctx, data, label: sym };
+        data = await BT.app.loadSymbol(sym);
       } catch (_) {
-        /* 파일이 없는 종목은 건너뜀 */
+        continue; // 파일이 없는 종목은 건너뜀
       }
+      const r = pickStart(data, minHist, want);
+      if (r.err == null) return { ctx: { ...ctx, data, label: sym }, start: r.start };
     }
-    return ctx;
+    throw new Error(want == null ? '리플레이할 만큼 긴 종목이 없습니다.' : '그 날짜에 시작할 수 있는 종목이 없습니다. 다른 날짜를 고르세요.');
   }
 
   async function startSession() {
@@ -171,22 +201,18 @@
     try {
       let ctx = BT.app.context();
       const minHist = BT.replayMinHistory(ctx.strategy, ctx.params);
-      const random = $('rp-random').checked;
-      if (random) ctx = await pickRandomTicker(ctx, minHist);
-      const d = ctx.data;
-      const n = d.t.length;
-      if (n - minHist < 3) throw new Error(`데이터가 너무 짧습니다. 지표 계산에 최소 ${minHist}개 캔들이 필요합니다.`);
-      let start;
-      if (random) {
-        const maxStart = Math.max(minHist, n - 21); // 가능하면 20캔들 이상 남겨 둔다
-        start = minHist + Math.floor(Math.random() * (maxStart - minHist + 1));
-      } else {
-        const want = BT.parseDate($('rp-date').value);
+      let want = null;
+      if (!$('rp-rand-date').checked) {
+        want = BT.parseDate($('rp-date').value);
         if (!Number.isFinite(want)) throw new Error('시작일을 고르세요.');
-        start = d.t.findIndex((x) => x >= want);
-        if (start < 0) start = n - 2;
-        if (start < minHist) throw new Error(`지표 계산에 필요한 과거 캔들이 부족합니다. ${BT.fmtDate(d.t[minHist])} 이후로 고르세요.`);
-        start = Math.min(start, n - 2);
+      }
+      let start;
+      if (BT.app.tickerSymbols().length > 1 && $('rp-rand-ticker').checked) {
+        ({ ctx, start } = await pickRandomTicker(ctx, minHist, want));
+      } else {
+        const r = pickStart(ctx.data, minHist, want);
+        if (r.err != null) throw new Error(r.err);
+        start = r.start;
       }
       ui.session = new BT.ReplaySession({ ...ctx, startIndex: start, hide: $('rp-hide').checked });
       ui.drawings = [];
@@ -587,7 +613,8 @@
   }
 
   function init() {
-    $('rp-random').addEventListener('change', refreshSetup);
+    $('rp-rand-ticker').addEventListener('change', refreshSetup);
+    $('rp-rand-date').addEventListener('change', refreshSetup);
     $('rp-start').addEventListener('click', startSession);
     $('rp-next').addEventListener('click', next);
     // 입력 칸 하나를 금액/수량이 같이 쓴다. 칸에 입력하면 마지막으로 고른 쪽(기본 금액)이 선택된다.
