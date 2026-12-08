@@ -210,16 +210,18 @@
             <span class="rp-sep"></span>
             <button type="button" class="btn rp-buy" id="rp-buy">매수 <kbd>B</kbd></button>
             <button type="button" class="btn rp-sell" id="rp-sell">매도 <kbd>S</kbd></button>
-            <div class="seg small" role="radiogroup" aria-label="매매 비율" title="매수는 현금의, 매도는 보유 수량의 비율. 마지막 캔들 종가에 체결">
+            <div class="seg small" role="radiogroup" aria-label="매매 비율" title="매수는 현금의, 매도는 보유 수량의 비율. 금액은 매수에 쓸 돈(수수료 포함) 또는 현재가 기준으로 팔 금액. 마지막 캔들 종가에 체결">
               <label><input type="radio" name="rp-ratio" value="0.25"><span>25%</span></label>
               <label><input type="radio" name="rp-ratio" value="0.5"><span>50%</span></label>
               <label><input type="radio" name="rp-ratio" value="1" checked><span>100%</span></label>
+              <label><input type="radio" name="rp-ratio" value="amount"><span>금액</span></label>
             </div>
+            <label class="rp-amount"><span aria-hidden="true">$</span><input type="number" id="rp-amount" min="0" step="100" placeholder="금액" aria-label="매매 금액 ($)"></label>
             <span class="rp-sep"></span>
+            <span class="rp-group">
             <button type="button" class="btn" id="rp-play-btn">▶ 자동 재생 <kbd>Space</kbd></button>
-            <label class="field inline">속도
-              <select id="rp-speed"><option value="1500">느리게</option><option value="700" selected>보통</option><option value="300">빠르게</option><option value="100">매우 빠르게</option></select>
-            </label>
+            <select id="rp-speed" aria-label="자동 재생 속도" title="자동 재생 속도"><option value="1500">느리게</option><option value="700" selected>보통</option><option value="300">빠르게</option><option value="100">매우 빠르게</option></select>
+            </span>
             <span class="rp-grow"></span>
             <button type="button" class="btn" id="rp-finish">세션 종료</button>
           </div>

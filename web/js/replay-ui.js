@@ -25,7 +25,7 @@
     return ui.charts[id];
   }
 
-  const ratio = () => Number(document.querySelector('input[name="rp-ratio"]:checked').value);
+  const ratioMode = () => document.querySelector('input[name="rp-ratio"]:checked').value; // '0.25' | '0.5' | '1' | 'amount'
   const rel = (i, start) => {
     const k = i - start;
     return k === 0 ? 'D0' : `D${k > 0 ? '+' : ''}${k}`;
@@ -254,7 +254,12 @@
     savePendingMemo();
     stopAuto();
     try {
-      const fill = side === 'buy' ? s.buy(ratio()) : s.sell(ratio());
+      const mode = ratioMode();
+      const amount = $('rp-amount').value;
+      const fill =
+        mode === 'amount'
+          ? side === 'buy' ? s.buyAmount(amount) : s.sellAmount(amount)
+          : side === 'buy' ? s.buy(Number(mode)) : s.sell(Number(mode));
       setMsg('');
       ui.pending = fill;
       $('rp-memo').hidden = false;
@@ -314,7 +319,10 @@
       }
       return;
     }
-    if (/^(INPUT|SELECT|TEXTAREA)$/.test(e.target.tagName) && e.target.type !== 'radio') return;
+    if (e.target === $('rp-amount')) {
+      if (e.key === 'Escape') return e.target.blur();
+      if (!['KeyB', 'KeyS', 'KeyN'].includes(e.code)) return;
+    } else if (/^(INPUT|SELECT|TEXTAREA)$/.test(e.target.tagName) && e.target.type !== 'radio') return;
     // e.code 를 써서 한글 입력 상태에서도 동작하게 한다
     const actions = { KeyN: next, ArrowRight: next, KeyB: () => trade('buy'), KeyS: () => trade('sell'), Space: toggleAuto };
     const fn = actions[e.code];
@@ -496,6 +504,11 @@
     );
     $('rp-start').addEventListener('click', startSession);
     $('rp-next').addEventListener('click', next);
+    const amountRadio = document.querySelector('input[name="rp-ratio"][value="amount"]');
+    $('rp-amount').addEventListener('input', () => {
+      amountRadio.checked = true;
+    });
+    amountRadio.addEventListener('change', () => $('rp-amount').focus());
     $('rp-lines-clear').addEventListener('click', () => {
       ui.drawings.length = 0;
       renderPlayChart();

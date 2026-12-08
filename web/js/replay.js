@@ -20,6 +20,8 @@
     return Math.max(60, Math.ceil(longest) + 10);
   };
 
+  const money = (v) => '$' + v.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+
   class ReplaySession {
     /**
      * opts = { data, label, strategy, params, config, startIndex, hide }
@@ -92,6 +94,39 @@
       if (!fill) throw new Error('매도할 수량이 1주 미만입니다. 비율을 높이거나 소수점 주식을 허용하세요.');
       this.mark();
       return fill;
+    }
+
+    /**
+     * 금액만큼 매수. 수수료·슬리피지를 포함해 amount 달러 안에서 살 수 있는 만큼 산다.
+     * 비율 매수와 같은 acc.open 을 쓰고, 금액을 현금 대비 비율로 바꿔 넘길 뿐이다.
+     */
+    buyAmount(amount) {
+      this.assertActive();
+      const x = Number(amount);
+      if (!(x > 0) || !Number.isFinite(x)) throw new Error('매매 금액을 입력하세요.');
+      const cash = this.acc.cash;
+      if (x > cash + 1e-9) throw new Error(`현금(${money(cash)})보다 큰 금액입니다.`);
+      return this.buy(Math.min(1, x / cash));
+    }
+
+    /**
+     * 금액만큼 매도. 현재가(마지막 캔들 종가) 기준으로 amount 달러어치 수량을 판다
+     * (실제 받는 돈은 슬리피지·수수료만큼 적다). 비율 매도와 같은 acc.close 를 쓴다.
+     */
+    sellAmount(amount) {
+      this.assertActive();
+      const x = Number(amount);
+      if (!(x > 0) || !Number.isFinite(x)) throw new Error('매매 금액을 입력하세요.');
+      const held = Math.abs(this.acc.shares);
+      if (!held) throw new Error('보유한 주식이 없습니다.');
+      const p = this.price();
+      if (x > held * p * (1 + 1e-9)) throw new Error(`보유 주식 평가액(${money(held * p)})보다 큰 금액입니다.`);
+      let qty = x / p;
+      if (!this.config.fractionalShares) qty = Math.floor(qty + 1e-9);
+      if (qty <= 0) throw new Error(`1주 가격(${money(p)})보다 작은 금액입니다.`);
+      if (qty >= held) return this.sell(1);
+      // acc.close 는 보유 수량 × 비율을 내림한다: 정수 주식이면 0.5주를 더해 부동소수점 오차로 1주가 깎이지 않게 한다
+      return this.sell(this.config.fractionalShares ? qty / held : (qty + 0.5) / held);
     }
 
     setMemo(fill, text) {

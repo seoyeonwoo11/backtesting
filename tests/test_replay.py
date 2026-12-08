@@ -193,3 +193,60 @@ return BT.replayStats([mk([10, -5]), mk([20, -10, 0])]);
     assert out["avgWin"] == pytest.approx(0.15)
     assert out["avgLoss"] == pytest.approx(-0.05)
     assert out["payoff"] == pytest.approx(3.0)
+
+
+def test_amount_buy_and_sell_match_hand_calculation():
+    out = run_js(
+        FLAT
+        + """
+const d = flat([100, 100, 100, 100, 100, 120, 120]);
+const s = new BT.ReplaySession({ data: d, label: 'X', strategy: BT.strategyByKey('buyhold'), params: {},
+  config: { initialCapital: 10000, commission: 0.001, commissionFixed: 1, slippage: 0.001 }, startIndex: 3 });
+const buy = s.buyAmount(2500);
+const cashAfterBuy = s.status().cash;
+s.next(); s.next();
+const sell = s.sellAmount(1000);     // 현재가 120 → floor(1000/120) = 8주
+const sellAll = s.sellAmount(16 * 120); // 남은 16주 평가액 그대로 → 전량
+const errs = [];
+for (const fn of [() => s.buyAmount(1e9), () => s.buyAmount(0), () => s.buyAmount('abc'), () => s.sellAmount(50)]) {
+  try { fn(); errs.push(null); } catch (e) { errs.push(e.message); }
+}
+return { buy, cashAfterBuy, sell, sellAll, shares: s.status().shares, errs };
+"""
+    )
+    # 매수 $2,500: 가격 100 × 1.001 = 100.1, 수량 = floor((2500 − 1) / (100.1 × 1.001)) = 24
+    assert out["buy"]["shares"] == 24
+    spent = 24 * 100.1 + (24 * 100.1 * 0.001 + 1)
+    assert spent <= 2500
+    assert out["cashAfterBuy"] == pytest.approx(10000 - spent)
+    assert out["sell"]["shares"] == 8
+    assert out["sell"]["price"] == pytest.approx(120 * 0.999)
+    assert out["sellAll"]["shares"] == 16
+    assert out["shares"] == 0
+    assert "현금" in out["errs"][0]
+    assert out["errs"][1] == out["errs"][2] == "매매 금액을 입력하세요."
+    assert "보유한 주식이 없습니다" in out["errs"][3]
+
+
+def test_amount_sell_floor_is_robust_to_float_error():
+    # 보유 수량 × (qty / 보유) 가 2.9999… 로 내려가 1주가 깎이는 일이 없어야 한다
+    out = run_js(
+        FLAT
+        + """
+const res = [];
+for (const held of [3, 7, 49, 97, 1000]) {
+  for (const want of [1, 2, 3, Math.floor(held / 3), held - 1]) {
+    if (want < 1 || want >= held) continue;
+    const d = flat([10, 10, 10, 10, 10]);
+    const s = new BT.ReplaySession({ data: d, label: 'X', strategy: BT.strategyByKey('buyhold'), params: {},
+      config: { initialCapital: held * 10, commission: 0, commissionFixed: 0, slippage: 0 }, startIndex: 2 });
+    s.buy(1);
+    const f = s.sellAmount(want * 10);
+    res.push([held, want, f.shares]);
+  }
+}
+return res;
+"""
+    )
+    for held, want, got in out:
+        assert got == want, (held, want, got)
