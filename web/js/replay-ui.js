@@ -123,30 +123,61 @@
     const d = ctx.data;
     const n = d.t.length;
     const minHist = BT.replayMinHistory(ctx.strategy, ctx.params);
+    const random = $('rp-random').checked;
+    const pool = BT.app.tickerSymbols();
+    $('rp-date-field').hidden = random;
     const ok = n - minHist >= 3;
-    $('rp-start').disabled = !ok;
+    $('rp-start').disabled = !ok && !(random && pool.length > 1);
     $('rp-context').textContent = ctx.config.allowShort ? '리플레이에서는 공매도 없이 매수만 할 수 있습니다.' : '';
-    if (ok) {
+    if (random) {
+      $('rp-range-hint').textContent = pool.length > 1
+        ? `받아 둔 ${pool.length}개 종목 중 하나와 시작일을 무작위로 고릅니다.`
+        : '이 데이터에서 시작일을 무작위로 고릅니다.';
+    } else if (ok) {
       const lo = BT.fmtDate(d.t[minHist]);
       const hi = BT.fmtDate(d.t[n - 2]);
       $('rp-date').min = lo;
       $('rp-date').max = hi;
       if (!$('rp-date').value || $('rp-date').value < lo || $('rp-date').value > hi) $('rp-date').value = lo;
-      $('rp-range-hint').textContent = `${lo} ~ ${hi} 사이에서 시작할 수 있습니다.`;
+      $('rp-range-hint').textContent = `${ctx.label}, ${lo} ~ ${hi} 사이에서 시작할 수 있습니다. 종목은 왼쪽에서 고릅니다.`;
     } else {
       $('rp-range-hint').textContent = `데이터가 너무 짧습니다. 지표 계산에 최소 ${minHist}개 캔들이 필요합니다.`;
     }
     renderHistory();
   }
 
-  function startSession() {
+  /** 무작위 종목: 받아 둔 종목을 섞어서, 리플레이할 만큼 긴 첫 종목. 종목명은 화면에 쓰지 않는다. */
+  async function pickRandomTicker(ctx, minHist) {
+    const pool = BT.app.tickerSymbols();
+    for (let k = pool.length - 1; k > 0; k--) {
+      const j = Math.floor(Math.random() * (k + 1));
+      [pool[k], pool[j]] = [pool[j], pool[k]];
+    }
+    for (const sym of pool) {
+      try {
+        const data = await BT.app.loadSymbol(sym);
+        if (data.t.length - minHist >= 3) return { ...ctx, data, label: sym };
+      } catch (_) {
+        /* 파일이 없는 종목은 건너뜀 */
+      }
+    }
+    return ctx;
+  }
+
+  async function startSession() {
+    if (ui.starting) return;
+    ui.starting = true;
+    $('rp-start').disabled = true;
     try {
-      const ctx = BT.app.context();
+      let ctx = BT.app.context();
+      const minHist = BT.replayMinHistory(ctx.strategy, ctx.params);
+      const random = $('rp-random').checked;
+      if (random) ctx = await pickRandomTicker(ctx, minHist);
       const d = ctx.data;
       const n = d.t.length;
-      const minHist = BT.replayMinHistory(ctx.strategy, ctx.params);
+      if (n - minHist < 3) throw new Error(`데이터가 너무 짧습니다. 지표 계산에 최소 ${minHist}개 캔들이 필요합니다.`);
       let start;
-      if (document.querySelector('input[name="rp-start"]:checked').value === 'random') {
+      if (random) {
         const maxStart = Math.max(minHist, n - 21); // 가능하면 20캔들 이상 남겨 둔다
         start = minHist + Math.floor(Math.random() * (maxStart - minHist + 1));
       } else {
@@ -168,6 +199,9 @@
       $('rp-next').focus();
     } catch (err) {
       $('rp-setup-msg').textContent = err.message || String(err);
+      $('rp-start').disabled = false;
+    } finally {
+      ui.starting = false;
     }
   }
 
@@ -553,9 +587,7 @@
   }
 
   function init() {
-    document.querySelectorAll('input[name="rp-start"]').forEach((r) =>
-      r.addEventListener('change', () => ($('rp-date-field').hidden = r.value !== 'date' || !r.checked))
-    );
+    $('rp-random').addEventListener('change', refreshSetup);
     $('rp-start').addEventListener('click', startSession);
     $('rp-next').addEventListener('click', next);
     // 입력 칸 하나를 금액/수량이 같이 쓴다. 칸에 입력하면 마지막으로 고른 쪽(기본 금액)이 선택된다.

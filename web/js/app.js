@@ -77,6 +77,7 @@
       /* file:// 로 열었거나 데이터가 아직 없음 */
     }
     if (index && index.tickers && index.tickers.length) {
+      state.tickers = index.tickers.map((t) => t.symbol);
       for (const t of index.tickers) $('ticker').add(new Option(t.name ? `${t.symbol} (${t.name})` : t.symbol, t.symbol));
       const preferred = index.tickers.find((t) => t.symbol === 'SPY') || index.tickers[0];
       $('ticker').value = preferred.symbol;
@@ -97,6 +98,16 @@
     loadData();
   }
 
+  /** 받아 둔 종목 데이터 (한 번 받으면 기억). 화면에는 아무것도 쓰지 않는다. */
+  async function fetchTicker(sym) {
+    if (!state.cache.has(sym)) {
+      const res = await fetch(`data/${encodeURIComponent(sym)}.json`);
+      if (!res.ok) throw new Error(`${sym} 데이터 파일을 찾을 수 없습니다.`);
+      state.cache.set(sym, BT.fromCompactJSON(await res.json()));
+    }
+    return state.cache.get(sym);
+  }
+
   async function loadData() {
     hideError();
     try {
@@ -105,13 +116,8 @@
       if (state.source === 'tickers') {
         const sym = $('ticker').value;
         if (!sym) return;
-        if (!state.cache.has(sym)) {
-          setBusy(`${sym} 데이터를 불러오는 중...`);
-          const res = await fetch(`data/${encodeURIComponent(sym)}.json`);
-          if (!res.ok) throw new Error(`${sym} 데이터 파일을 찾을 수 없습니다.`);
-          state.cache.set(sym, BT.fromCompactJSON(await res.json()));
-        }
-        data = state.cache.get(sym);
+        if (!state.cache.has(sym)) setBusy(`${sym} 데이터를 불러오는 중...`);
+        data = await fetchTicker(sym);
         label = sym;
       } else if (state.source === 'csv') {
         const file = $('csv').files[0];
@@ -711,6 +717,9 @@
       const strategy = currentStrategy();
       return { data: state.full, label: state.label, strategy, params: BT.resolveParams(strategy, readParams()), config: readConfig() };
     },
+    /** 리플레이 무작위 종목 후보: 받아 둔 종목을 쓰는 중일 때만 그 목록, 아니면 빈 목록. */
+    tickerSymbols: () => (state.source === 'tickers' && state.tickers ? state.tickers.slice() : []),
+    loadSymbol: fetchTicker,
     lock: lockForReplay,
     unlock: unlockAfterReplay,
     showTab,
