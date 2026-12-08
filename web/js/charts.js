@@ -99,7 +99,7 @@
     renderLegend() {
       const items = [];
       for (const p of this.spec.panels) {
-        for (const s of p.series) if (!s.noLegend) items.push({ name: s.name, color: s.color, kind: s.kind === 'candle' ? 'candle' : 'line', dash: s.dash });
+        for (const s of p.series) if (!s.noLegend) items.push({ name: s.name, color: s.kind === 'candle' && s.up ? s.up : s.color, color2: s.kind === 'candle' && s.down, kind: s.kind === 'candle' ? (s.up ? 'candle2' : 'candle') : 'line', dash: s.dash });
         const seen = new Set();
         for (const m of p.markers || []) {
           if (seen.has(m.dir)) continue;
@@ -114,6 +114,7 @@
           const sw = document.createElement('i');
           sw.className = 'swatch ' + (it.kind === 'line' ? 'swatch-line' + (it.dash ? ' dashed' : '') : 'swatch-' + it.kind);
           sw.style.setProperty('--c', it.color.startsWith('--') ? `var(${it.color})` : it.color);
+          if (it.color2) sw.style.setProperty('--c2', it.color2.startsWith('--') ? `var(${it.color2})` : it.color2);
           span.append(sw, document.createTextNode(it.name));
           return span;
         })
@@ -304,7 +305,7 @@
           const color = cssVar(el, s.color);
           const vals = s.values;
           if (s.kind === 'candle') {
-            this.drawCandles(ctx, s, sc, box, color, surface);
+            this.drawCandles(ctx, s, sc, box, color, surface, s.up && cssVar(el, s.up), s.down && cssVar(el, s.down));
             continue;
           }
           if (s.fill) {
@@ -397,7 +398,8 @@
     }
 
     /** 캔들: 양봉은 속이 빈 몸통, 음봉은 채운 몸통 (매수·매도 마커 색과 겹치지 않게 무채색). */
-    drawCandles(ctx, s, sc, box, color, surface) {
+    /** up/down 색이 있으면 상승·하락을 색으로 채우고, 없으면 한 색으로 (상승은 속이 빈) 그린다. */
+    drawCandles(ctx, s, sc, box, color, surface, upColor, downColor) {
       const n = this.n();
       const bw = Math.max(1, Math.min(14, (box.w / Math.max(n, 1)) * 0.68));
       ctx.lineWidth = 1;
@@ -410,14 +412,16 @@
         const yl = sc.y(s.low[i]);
         const yo = sc.y(o);
         const yc = sc.y(c);
-        ctx.strokeStyle = color;
+        const rising = c >= o;
+        const col = rising ? upColor || color : downColor || color;
+        ctx.strokeStyle = col;
         ctx.beginPath();
         ctx.moveTo(x, yh);
         ctx.lineTo(x, yl);
         ctx.stroke();
         const top = Math.min(yo, yc);
         const hgt = Math.max(1, Math.abs(yc - yo));
-        ctx.fillStyle = c >= o ? surface : color;
+        ctx.fillStyle = upColor ? col : rising ? surface : color;
         ctx.fillRect(x - bw / 2, top, bw, hgt);
         ctx.strokeRect(x - bw / 2, top, bw, hgt);
       }

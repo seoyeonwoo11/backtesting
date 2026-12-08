@@ -178,7 +178,7 @@
         yLabel: '가격 ($)',
         fmt: u.fmtPrice,
         series: [
-          { name: '캔들', kind: 'candle', color: '--price', open: cut(v.open), high: cut(v.high), low: cut(v.low), close: cut(v.close), values: cut(v.close) },
+          { name: '캔들', kind: 'candle', color: '--price', up: '--candle-up', down: '--candle-down', open: cut(v.open), high: cut(v.high), low: cut(v.low), close: cut(v.close), values: cut(v.close) },
           ...overlays.map((x, k) => ({ name: x.name, values: cut(x.values), color: OVERLAY_COLORS[k % OVERLAY_COLORS.length], width: 1.4 })),
         ],
         markers,
@@ -404,7 +404,7 @@
         {
           yLabel: '가격 ($)',
           fmt: u.fmtPrice,
-          series: [{ name: '캔들', kind: 'candle', color: '--price', open: cut(b.open), high: cut(b.high), low: cut(b.low), close: cut(b.close), values: cut(b.close) }],
+          series: [{ name: '캔들', kind: 'candle', color: '--price', up: '--candle-up', down: '--candle-down', open: cut(b.open), high: cut(b.high), low: cut(b.low), close: cut(b.close), values: cut(b.close) }],
           markers: r.fills.map((f) => ({
             i: f.i - r.start,
             y: f.side === 'buy' ? b.low[f.i - b.from] : b.high[f.i - b.from],

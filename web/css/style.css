@@ -31,6 +31,8 @@
   --series-5: #ee7fac;
   --series-7: #6a4ce2;
   --price: #5c6773;
+  --candle-up: #e0393e;     /* 상승 캔들 (국내 관례: 빨강) */
+  --candle-down: #2f6fd6;   /* 하락 캔들 (파랑) */
   --buy: #008a17;
   --sell: #ec4647;
   --good-text: #006c10;
@@ -67,6 +69,8 @@
     --series-5: #e24d8b;
     --series-7: #9887ef;
     --price: #9ba1a6;
+    --candle-up: #f0625f;
+    --candle-down: #4d8ff0;
     --buy: #0aac23;
     --sell: #eb6263;
     --good-text: #53c556;
@@ -291,6 +295,7 @@ table.heat td.best { outline: 2px solid var(--ink); outline-offset: -2px; font-w
 .swatch-up { border-bottom: 8px solid var(--c); }
 .swatch-candle { width: 7px; height: 11px; border: 1px solid var(--c); background: linear-gradient(var(--c), var(--c)) center / 1px 100% no-repeat; position: relative; }
 .swatch-down { border-top: 8px solid var(--c); }
+.swatch-candle2 { width: 5px; height: 11px; background: var(--c); box-shadow: 7px 2px 0 -1px var(--c2); margin-right: 6px; }
 .chart-tip {
   position: absolute;
   pointer-events: none;
